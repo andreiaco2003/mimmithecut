@@ -1,0 +1,119 @@
+{
+  "expo": {
+    "name": "MimmitheCUT",
+    "slug": "mimmithecut",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.andrea.diariocut",
+      "infoPlist": {
+        "NSCameraUsageDescription": "La fotocamera serve per leggere i codici a barre e fotografare le etichette.",
+        "NSPhotoLibraryUsageDescription": "Per scegliere una foto di un'etichetta dalla libreria."
+      },
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      }
+    },
+    "android": {
+      "package": "com.andrea.diariocut",
+      "adaptiveIcon": {
+        "backgroundColor": "#6d1530",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#111113",
+          "image": "./assets/splash-blank.png",
+          "imageWidth": 100,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#111113",
+            "image": "./assets/splash-blank.png"
+          }
+        }
+      ],
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "La fotocamera serve per leggere i codici a barre e fotografare le etichette."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Per scegliere una foto di un'etichetta dalla libreria."
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Legge passi, calorie attive e peso per confrontarli con la dieta.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": false
+        }
+      ],
+      "./plugins/withNoScriptSandbox",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Verde",
+            "ios": "./assets/icons/verde.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#14472e"
+            }
+          },
+          {
+            "name": "Blu",
+            "ios": "./assets/icons/blu.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#173a6b"
+            }
+          },
+          {
+            "name": "Tramonto",
+            "ios": "./assets/icons/tramonto.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#9a3412"
+            }
+          },
+          {
+            "name": "Viola",
+            "ios": "./assets/icons/viola.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#4c1d95"
+            }
+          },
+          {
+            "name": "Grafite",
+            "ios": "./assets/icons/grafite.png",
+            "android": {
+              "foregroundImage": "./assets/android-icon-foreground.png",
+              "backgroundColor": "#1f2937"
+            }
+          }
+        ]
+      ]
+    ]
+  }
+}
