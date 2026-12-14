@@ -34,3 +34,14 @@ L'app parte con un piano piatto da 2.000 kcal e senza recupero. Da Opzioni impos
 
 ## Licenza
 MIT, vedi `LICENSE`.
+
+## Versione web
+
+L'app ha anche una versione web, pubblicata con GitHub Pages: https://andreiaco2003.github.io/mimmithecut/
+
+- I dati restano nel browser (IndexedDB) e non si sincronizzano con altri dispositivi: per spostarli si usa il backup JSON.
+- Niente Apple Salute: passi, calorie attive e peso si inseriscono a mano.
+- La chiave Anthropic per le stime da foto si inserisce nelle impostazioni e resta in questo browser.
+- Su iPhone conviene aggiungere il sito alla schermata Home, così Safari non cancella i dati.
+
+Per provarla in locale: `npm run web`.
