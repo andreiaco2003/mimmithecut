@@ -146,7 +146,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       <Text style={s.h1}>Impostazioni</Text>
       {msg && <View style={[s.banner, { marginTop: 10 }]}><Text style={s.t}>{msg}</Text></View>}
 
-      <Acc title="Aspetto e temi" open first>
+      <Acc title="Aspetto e temi" first>
         <Text style={s.label}>Lingua</Text>
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 14 }}>
           {([["it", "Italiano"], ["en", "English"]] as ["it" | "en", string][]).map(([l, n]) => (
@@ -182,7 +182,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         </View>
       </Acc>
 
-      <Acc title="Scadenza app e backup" open>
+      <Acc title="Scadenza app e backup">
         <Text style={s.sub}>Con l'account Apple gratuito l'app smette di aprirsi dopo {EXPIRY_DAYS} giorni dall'installazione: va reinstallata dal Mac (i dati restano). {daysLeft != null ? (daysLeft > 0 ? `Installata il ${signed}: scade tra circa ${daysLeft} giorni.` : "È probabile che sia già scaduta o stia per scadere: reinstalla.") : ""}</Text>
         <Pressable style={s.btn2} onPress={async () => { await kvSet("signed_at", ymd(new Date())); setSigned(ymd(new Date())); setMsg("Ok, riparte il conto dei " + EXPIRY_DAYS + " giorni da oggi."); }}><Text style={s.btn2Text}>Ho appena reinstallato l'app</Text></Pressable>
         <Text style={[s.sub, { marginTop: 12 }]}>Ultimo backup: {lastBackup || "mai"}. Salva il backup fuori dal telefono ogni tanto, e sempre prima di reinstallare.</Text>
