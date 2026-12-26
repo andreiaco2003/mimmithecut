@@ -1,5 +1,10 @@
 /* Traduzioni inglesi. Chiave = testo italiano come compare nel codice; {} = parte variabile (numero, nome…), nello stesso ordine. */
 export const EN: Record<string, string> = {
+  "Scrivi le date come AAAA-MM-GG, per esempio 2027-01-31.": "Write dates as YYYY-MM-DD, for example 2027-01-31.",
+  "La fine del recupero viene prima del giorno da cui conti gli extra.": "The end of the recovery is before the day you count extras from.",
+  "Backup non salvato: hai chiuso la finestra senza scegliere dove metterlo.": "Backup not saved: you closed the window without choosing where to put it.",
+  "Backup esportato.": "Backup exported.",
+  "Backup non riuscito: {}": "Backup failed: {}",
   "Altezza (cm)": "Height (cm)",
   "Età": "Age",
   "Altezza ed età servono a stimare quanto consumi.": "Height and age are used to estimate how much you burn.",
@@ -65,7 +70,6 @@ export const EN: Record<string, string> = {
   "Automatica": "Automatic",
   "Autorizzazione non concessa.": "Permission not granted.",
   "Backup copiato negli appunti: incollalo in Note o in un file.": "Backup copied to the clipboard: paste it into Notes or a file.",
-  "Backup pronto: scegli \"Salva su File\" (iCloud Drive o sul telefono) o mandalo a te stesso.": "Backup ready: choose \"Save to Files\" (iCloud Drive or on the phone) or send it to yourself.",
   "Backup scaricato:": "Backup downloaded:",
   "Base {}": "Base {}",
   "Bene, tieni il ritmo": "Good, keep the pace",

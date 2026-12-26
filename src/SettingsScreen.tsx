@@ -6,7 +6,7 @@ import { File, Paths } from "expo-file-system";
 import { exportAll, getApiKey, getTemplates, importAll, kvGet, kvSet, saveFood, saveTemplates, foodFromItems, setApiKey, getSupps, saveSupps, Supp, dayMacros } from "./db";
 import { connectHealth, healthAvailable, readRange } from "./health";
 import { Settings, Template } from "./types";
-import { addDays, fmt, num, ymd, dayDiff } from "./util";
+import { addDays, fmt, isYmd, num, ymd, dayDiff } from "./util";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
 
@@ -27,14 +27,19 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const [tk, setTk] = useState(String(settings.targetKg || ""));
   const [ht, setHt] = useState(String(settings.heightCm));
   const [age, setAge] = useState(String(settings.age));
-  /* Dopo il ripristino di un backup i campi seguono i valori ripristinati. */
-  useEffect(() => { setHt(String(settings.heightCm)); setAge(String(settings.age)); }, [settings.heightCm, settings.age]);
   const [ada, setAda] = useState(settings.adaptive);
   const [cap, setCap] = useState(String(settings.adaptCap));
   const [minT, setMinT] = useState(String(settings.minTarget));
   const [adf, setAdf] = useState(settings.adaptFrom);
   const [rEnd, setREnd] = useState(settings.recoveryEnd);
   const [sc, setSc] = useState(settings.showScore);
+  /* Quando le impostazioni cambiano da fuori (ripristino di un backup) i campi le seguono: altrimenti "Salva" rimetterebbe i valori vecchi. */
+  const settingsKey = JSON.stringify(settings);
+  useEffect(() => {
+    setGoal(String(settings.protGoal)); setMin(String(settings.protMin)); setTk(String(settings.targetKg || ""));
+    setHt(String(settings.heightCm)); setAge(String(settings.age)); setAda(settings.adaptive); setCap(String(settings.adaptCap)); setMinT(String(settings.minTarget));
+    setAdf(settings.adaptFrom); setREnd(settings.recoveryEnd); setSc(settings.showScore);
+  }, [settingsKey]);
   const [msg, setMsg] = useState<string | null>(null);
   const [tpls, setTpls] = useState<Template[]>([]);
   const [supps, setSupps] = useState<Supp[]>([]);
@@ -46,12 +51,16 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const save = async () => {
     const hc = Math.round(num(ht)), ag = Math.round(num(age));
     if (!(hc >= 120 && hc <= 230) || !(ag >= 14 && ag <= 100)) { Alert.alert("Dati non salvati", "Controlla altezza (120-230 cm) ed età (14-100 anni)."); return; }
-    await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: rEnd.trim(), adaptFrom: adf.trim(), showScore: sc, heightCm: hc, age: ag });
+    const from = adf.trim(), end = rEnd.trim();
+    if ((from && !isYmd(from)) || (end && !isYmd(end))) { Alert.alert("Dati non salvati", "Scrivi le date come AAAA-MM-GG, per esempio 2027-01-31."); return; }
+    if (from && end && end < from) { Alert.alert("Dati non salvati", "La fine del recupero viene prima del giorno da cui conti gli extra."); return; }
+    await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: end, adaptFrom: from, showScore: sc, heightCm: hc, age: ag });
     setMsg("Salvato.");
   };
   const daysLeft = signed ? EXPIRY_DAYS - dayDiff(ymd(new Date()), signed) : null;
 
   const doBackup = async (how: "share" | "copy") => {
+    try {
     const json = await exportAll();
     if (how === "copy") await Clipboard.setStringAsync(json);
     else {
@@ -65,15 +74,17 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       const f = new File(Paths.cache, name);
       if (f.exists) f.delete();
       f.create(); f.write(json);
-      await Share.share({ url: f.uri });
+      const res = await Share.share({ url: f.uri });
+      if (res.action === Share.dismissedAction) { setMsg("Backup non salvato: hai chiuso la finestra senza scegliere dove metterlo."); return; }
     }
     await kvSet("last_backup", ymd(new Date())); setLastBackup(ymd(new Date()));
-    setMsg(how === "copy" ? "Backup copiato negli appunti: incollalo in Note o in un file." : "Backup pronto: scegli \"Salva su File\" (iCloud Drive o sul telefono) o mandalo a te stesso.");
+    setMsg(how === "copy" ? "Backup copiato negli appunti: incollalo in Note o in un file." : "Backup esportato.");
+    } catch (e: any) { setMsg("Backup non riuscito: " + (e?.message || e)); }
   };
   /* Copia negli appunti i dati dei giorni scelti, nell'ordine delle colonne del Diario di CUT_DAJE!, da incollare nella cella indicata. */
   const doSheet = async (what: "macro" | "peso") => {
-    const f = shFrom.trim(), t2 = shTo.trim(), re = /^\d{4}-\d{2}-\d{2}$/;
-    if (!re.test(f) || !re.test(t2) || f > t2) { setMsg("Scrivi le date come AAAA-MM-GG, dalla prima all'ultima."); return; }
+    const f = shFrom.trim(), t2 = shTo.trim();
+    if (!isYmd(f) || !isYmd(t2) || f > t2) { setMsg("Scrivi le date come AAAA-MM-GG, dalla prima all'ultima."); return; }
     const n = dayDiff(t2, f) + 1;
     if (n > 120) { setMsg("Massimo 120 giorni alla volta."); return; }
     const days = Array.from({ length: n }, (_, i) => addDays(f, i));
@@ -93,9 +104,9 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   };
   /* Invia i giorni scelti allo script Apps Script del foglio, che li scrive nelle colonne D, F, G, H, I del Diario trovando la riga dalla data. */
   const doSend = async () => {
-    const f = shFrom.trim(), t2 = shTo.trim(), re = /^\d{4}-\d{2}-\d{2}$/;
+    const f = shFrom.trim(), t2 = shTo.trim();
     if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(shUrl.trim())) { setMsg("Incolla l'indirizzo dello script (finisce con /exec)."); return; }
-    if (!re.test(f) || !re.test(t2) || f > t2 || dayDiff(t2, f) + 1 > 120) { setMsg("Date non valide (AAAA-MM-GG, massimo 120 giorni)."); return; }
+    if (!isYmd(f) || !isYmd(t2) || f > t2 || dayDiff(t2, f) + 1 > 120) { setMsg("Date non valide (AAAA-MM-GG, massimo 120 giorni)."); return; }
     await kvSet("sheet_url", shUrl.trim()); await kvSet("sheet_tok", shTok.trim());
     setMsg("Invio in corso…");
     try {
@@ -119,10 +130,11 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       setMsg(`Foglio aggiornato: inviati ${rows.length} giorni, ${j.written} scritti${j.missing?.length ? `, ${j.missing.length} senza riga nel foglio (${j.missing.slice(0, 3).join(", ")}${j.missing.length > 3 ? "…" : ""})` : ""}.`);
     } catch (e: any) { setMsg("Invio non riuscito: " + (e?.message || e)); }
   };
+  const afterRestore = () => { getTemplates().then(setTpls); getSupps().then(setSupps); onImported(); };
   const doRestoreFile = async () => {
     if (Platform.OS === "web") {
       const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json,text/plain";
-      inp.onchange = async () => { try { const fl = inp.files?.[0]; if (!fl) return; const r = await importAll(await fl.text()); setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); getTemplates().then(setTpls); onImported(); } catch (e: any) { setMsg(e?.message || "Non riesco a leggere il file."); } };
+      inp.onchange = async () => { try { const fl = inp.files?.[0]; if (!fl) return; const r = await importAll(await fl.text()); setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); afterRestore(); } catch (e: any) { setMsg(e?.message || "Non riesco a leggere il file."); } };
       inp.click(); return;
     }
     try {
@@ -130,14 +142,14 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       if (pick.canceled || !pick.result) return;
       const txt = await (pick.result as File).text();
       const r = await importAll(txt);
-      setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); getTemplates().then(setTpls); onImported();
+      setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); afterRestore();
     } catch (e: any) { setMsg(e?.message || "Non riesco a leggere il file."); }
   };
   const doRestore = async () => {
     const txt = await Clipboard.getStringAsync();
     Alert.alert("Ripristinare dagli appunti?", "Aggiunge o aggiorna alimenti e voci del backup; non cancella nulla di quello che c'è già.", [
       { text: "Annulla", style: "cancel" },
-      { text: "Ripristina", onPress: async () => { try { const r = await importAll(txt); setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); getTemplates().then(setTpls); onImported(); } catch (e: any) { setMsg(e.message); } } },
+      { text: "Ripristina", onPress: async () => { try { const r = await importAll(txt); setMsg(`Ripristinati ${r.foods} alimenti, ${r.entries} voci, ${r.templates} pasti tipo.`); afterRestore(); } catch (e: any) { setMsg(e.message); } } },
     ]);
   };
 
@@ -259,7 +271,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         <Text style={s.label}>Conta gli extra dal giorno</Text>
         <TextInput style={s.input} value={adf} onChangeText={setAdf} placeholder="AAAA-MM-GG" placeholderTextColor={c.sub} autoCapitalize="none" />
         <Text style={s.label}>Recupera gli extra fino al</Text>
-        <TextInput style={s.input} value={rEnd} onChangeText={setREnd} placeholder="2027-05-31" placeholderTextColor={c.sub} autoCapitalize="none" />
+        <TextInput style={s.input} value={rEnd} onChangeText={setREnd} placeholder="AAAA-MM-GG" placeholderTextColor={c.sub} autoCapitalize="none" />
         <Text style={s.label}>Peso obiettivo (kg)</Text>
         <TextInput style={s.input} value={tk} onChangeText={setTk} keyboardType="decimal-pad" />
         <View style={{ flexDirection: "row", gap: 8 }}>

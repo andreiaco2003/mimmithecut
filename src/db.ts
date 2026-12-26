@@ -2,7 +2,7 @@ import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import { Body, Entry, Food, Settings, Template, Workout } from "./types";
 import { DEFAULTS } from "./defaults";
-import { uid } from "./util";
+import { isYmd, uid } from "./util";
 
 let _db: SQLite.SQLiteDatabase | null = null;
 let _opening: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -50,7 +50,7 @@ export async function foodByBarcode(code: string): Promise<Food | null> {
 export async function saveFood(x: Food) {
   await (await db()).runAsync(
     "INSERT OR REPLACE INTO foods(id,name,unit,base,kcal,p,c,f,kind,barcode,estimated,category,pinned,uses,salt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    x.id, x.name, x.unit, x.base, x.kcal, x.p, x.c, x.f, x.kind, x.barcode, x.estimated ? 1 : 0, x.category, x.pinned ? 1 : 0, JSON.stringify(x.uses || {}), x.salt ?? null);
+    x.id, x.name, x.unit, x.base, x.kcal, x.p, x.c, x.f, x.kind, x.barcode ?? null, x.estimated ? 1 : 0, x.category, x.pinned ? 1 : 0, JSON.stringify(x.uses || {}), x.salt ?? null);
 }
 /* Trasforma le voci di un pasto (o di un pasto tipo) in un solo alimento: 1 porzione = tutto il pasto, una parte si registra con una frazione (es. 3/8). */
 export function foodFromItems(name: string, items: { kcal: number; p: number; c: number; f: number; salt?: number | null; est?: boolean }[], id?: string): Food {
@@ -82,10 +82,19 @@ export async function dayTotalsRange(from: string, to: string) {
     "SELECT date, SUM(kcal) kcal, SUM(p) p FROM entries WHERE date BETWEEN ? AND ? AND type != 'recupero' GROUP BY date", from, to);
 }
 
+/* Impostazioni rovinate (date inesistenti, numeri mancanti) da vecchi salvataggi o backup: tornano al valore di partenza, così il target non diventa NaN. */
+function cleanSettings(s: Settings): Settings {
+  const o: any = { ...s }, def: any = DEFAULTS;
+  for (const k of Object.keys(def)) if (typeof def[k] === "number" && !Number.isFinite(o[k])) o[k] = def[k];
+  for (const k of ["adaptFrom", "recoveryEnd"]) if (o[k] !== "" && !isYmd(o[k])) o[k] = def[k];
+  const plan = (Array.isArray(o.plan) ? o.plan : []).filter((x: any) => x && isYmd(x.from) && Number.isFinite(x.real) && x.real > 0);
+  o.plan = plan.length ? plan : def.plan;
+  return o;
+}
 export async function getSettings(): Promise<Settings> {
   const r = await (await db()).getFirstAsync<{ v: string }>("SELECT v FROM kv WHERE k = 'settings'");
   if (!r) return DEFAULTS;
-  return { ...DEFAULTS, ...JSON.parse(r.v) };
+  return cleanSettings({ ...DEFAULTS, ...JSON.parse(r.v) });
 }
 export async function setSettings(s: Settings) {
   await (await db()).runAsync("INSERT OR REPLACE INTO kv(k,v) VALUES('settings',?)", JSON.stringify(s));
@@ -146,7 +155,7 @@ export async function exportAll(): Promise<string> {
   const foods = await listFoods();
   const entries = (await d.getAllAsync("SELECT * FROM entries ORDER BY date, rowid")).map(rowEntry);
   const { sheetUrl, sheetToken, ...settings } = await getSettings();
-  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs() });
+  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel") });
 }
 export async function importAll(json: string): Promise<{ foods: number; entries: number; templates: number }> {
   let o: any;
@@ -164,6 +173,7 @@ export async function importAll(json: string): Promise<{ foods: number; entries:
   if (o.saltDays && typeof o.saltDays === "object") for (const day of Object.keys(o.saltDays)) { if (!(await saltAdded(day))) await setSaltAdded(day, Number(o.saltDays[day]) || 0); }
   if (o.suppDays && typeof o.suppDays === "object") for (const day of Object.keys(o.suppDays)) { const cur = await takenOn(day); await setTaken(day, Array.from(new Set([...cur, ...o.suppDays[day]]))); }
   if (Array.isArray(o.workouts)) for (const w of o.workouts) await saveWorkout({ id: w.id, date: w.date, kind: w.kind, note: w.note || "", sets: w.sets || [], skipped: w.skipped || [] });
+  if (typeof o.planSel === "string") await kvSet("plan_sel", o.planSel); // scheda di allenamento scelta
   if (Array.isArray(o.templates) && o.templates.length) {
     const have = await getTemplates(); const ids = new Set(have.map(x => x.id));
     await saveTemplates([...have, ...o.templates.filter((x: Template) => !ids.has(x.id))]);

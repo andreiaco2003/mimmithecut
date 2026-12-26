@@ -3,6 +3,8 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export const pad = (n: number) => String(n).padStart(2, "0");
 export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+/** Data vera scritta come AAAA-MM-GG (no 2026-02-31), tra il 2000 e il 2099. */
+export const isYmd = (s: unknown): s is string => typeof s === "string" && /^20\d{2}-\d{2}-\d{2}$/.test(s) && ymd(parse(s)) === s;
 export const addDays = (s: string, n: number) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 export const dayDiff = (a: string, b: string) => Math.round((parse(a).getTime() - parse(b).getTime()) / 86400000);
 export const fmt = (n: number, dec = 0) => (Math.round(n * 10 ** dec) / 10 ** dec).toLocaleString(LOC(), { maximumFractionDigits: dec });
