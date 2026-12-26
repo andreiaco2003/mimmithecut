@@ -36,11 +36,10 @@ const FIELDS: { k: NK; label: string; unit: string; dec: number; group: "bia" | 
 const dShort = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "2-digit" });
 const dLong = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" });
 
-const HEIGHT_M = 1.70;
 /* Biavector: R/H e Xc/H (Ω/m) delle visite con Rz e Xc. Senza ellissi di riferimento: si legge lo spostamento tra visite. */
-function Vector({ list }: { list: Body[] }) {
+function Vector({ list, heightCm }: { list: Body[]; heightCm: number }) {
   const { c, s } = useTheme();
-  const pts = list.filter(b => b.rz && b.xc).map(b => ({ d: b.date, r: b.rz! / HEIGHT_M, x: b.xc! / HEIGHT_M }));
+  const pts = list.filter(b => b.rz && b.xc).map(b => ({ d: b.date, r: b.rz! / (heightCm / 100), x: b.xc! / (heightCm / 100) }));
   if (pts.length < 2) return null;
   const W = 300, H = 170, L = 34, B = 22, T = 8, R = 8;
   const rs = pts.map(p => p.r), xs = pts.map(p => p.x);
@@ -125,7 +124,7 @@ function Editor({ rec, onClose, onSave, onDelete }: { rec: Body; onClose: () => 
   );
 }
 
-export function BodyCard() {
+export function BodyCard({ heightCm }: { heightCm: number }) {
   const { c, s } = useTheme();
   const tbl = useRef<any>(null);
   const [list, setList] = useState<Body[]>([]);
@@ -177,7 +176,7 @@ export function BodyCard() {
           {last.note ? <Text style={[s.sub, { marginTop: 6 }]}>Note ultima visita: {last.note}</Text> : null}
         </>
       )}
-      <Vector list={list} />
+      <Vector list={list} heightCm={heightCm} />
       {edit && <Editor rec={edit} onClose={() => setEdit(null)} onSave={upsert} onDelete={list.some(x => x.id === edit.id) ? () => del(edit) : undefined} />}
     </View>
   );

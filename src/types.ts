@@ -32,6 +32,8 @@ export interface Settings {
   sheetUrl: string; sheetToken: string; autoSync: boolean;
   /** Adeguamento del target agli extra: il surplus accumulato rispetto al piano si spalma sui giorni restanti, con un tetto giornaliero. */
   adaptive: boolean; adaptCap: number; adaptFrom: string; recoveryEnd: string; minTarget: number;
+  /** Altezza (cm) ed età di chi usa l'app: servono alla stima del dispendio e al biavettore. */
+  heightCm: number; age: number;
 }
 /** Una riga di un pasto tipo: copia di una voce del diario. */
 export interface TItem { foodId: string | null; name: string; qty: number; unit: Unit; kcal: number; p: number; c: number; f: number; type: Kind; est: boolean; salt?: number | null }

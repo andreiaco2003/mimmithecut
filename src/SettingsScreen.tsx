@@ -25,6 +25,10 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const [goal, setGoal] = useState(String(settings.protGoal));
   const [min, setMin] = useState(String(settings.protMin));
   const [tk, setTk] = useState(String(settings.targetKg || ""));
+  const [ht, setHt] = useState(String(settings.heightCm));
+  const [age, setAge] = useState(String(settings.age));
+  /* Dopo il ripristino di un backup i campi seguono i valori ripristinati. */
+  useEffect(() => { setHt(String(settings.heightCm)); setAge(String(settings.age)); }, [settings.heightCm, settings.age]);
   const [ada, setAda] = useState(settings.adaptive);
   const [cap, setCap] = useState(String(settings.adaptCap));
   const [minT, setMinT] = useState(String(settings.minTarget));
@@ -40,7 +44,9 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   useEffect(() => { getApiKey().then(k => setHasKey(!!k)); getTemplates().then(setTpls); getSupps().then(setSupps); kvGet("signed_at").then(setSigned); kvGet("last_backup").then(setLastBackup); }, []);
 
   const save = async () => {
-    await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: rEnd.trim(), adaptFrom: adf.trim(), showScore: sc });
+    const hc = Math.round(num(ht)), ag = Math.round(num(age));
+    if (!(hc >= 120 && hc <= 230) || !(ag >= 14 && ag <= 100)) { Alert.alert("Dati non salvati", "Controlla altezza (120-230 cm) ed età (14-100 anni)."); return; }
+    await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: rEnd.trim(), adaptFrom: adf.trim(), showScore: sc, heightCm: hc, age: ag });
     setMsg("Salvato.");
   };
   const daysLeft = signed ? EXPIRY_DAYS - dayDiff(ymd(new Date()), signed) : null;
@@ -256,6 +262,11 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         <TextInput style={s.input} value={rEnd} onChangeText={setREnd} placeholder="2027-05-31" placeholderTextColor={c.sub} autoCapitalize="none" />
         <Text style={s.label}>Peso obiettivo (kg)</Text>
         <TextInput style={s.input} value={tk} onChangeText={setTk} keyboardType="decimal-pad" />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}><Text style={s.label}>Altezza (cm)</Text><TextInput style={s.input} value={ht} onChangeText={setHt} keyboardType="numeric" /></View>
+          <View style={{ flex: 1 }}><Text style={s.label}>Età</Text><TextInput style={s.input} value={age} onChangeText={setAge} keyboardType="numeric" /></View>
+        </View>
+        <Text style={[s.sub, { marginBottom: 10 }]}>Altezza ed età servono a stimare quanto consumi.</Text>
         <Pressable style={s.btn} onPress={save}><Text style={s.btnText}>Salva</Text></Pressable>
       </Acc>
     </ScrollView>

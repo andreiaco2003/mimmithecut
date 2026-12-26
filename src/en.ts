@@ -1,5 +1,10 @@
 /* Traduzioni inglesi. Chiave = testo italiano come compare nel codice; {} = parte variabile (numero, nome…), nello stesso ordine. */
 export const EN: Record<string, string> = {
+  "Altezza (cm)": "Height (cm)",
+  "Età": "Age",
+  "Altezza ed età servono a stimare quanto consumi.": "Height and age are used to estimate how much you burn.",
+  "Dati non salvati": "Details not saved",
+  "Controlla altezza (120-230 cm) ed età (14-100 anni).": "Check height (120-230 cm) and age (14-100 years).",
   "% GRASSO": "% FAT",
   "(era {} × {})": "(was {} × {})",
   "(minimo 1.800: il resto non si recupera)": "(minimum 1,800: the rest is not recovered)",

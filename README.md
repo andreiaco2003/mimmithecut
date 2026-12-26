@@ -24,7 +24,7 @@ npx expo run:ios --device --configuration Release
 ```
 Se compare l'errore "No profiles for ...", apri `ios/*.xcworkspace` in Xcode, imposta il tuo Team in *Signing & Capabilities* e lancia una volta da lì. Cambia anche `bundleIdentifier` (e `package` per Android) in `app.json` con uno tuo.
 
-Prima di compilare, in `src/expenditure.ts` (`HEIGHT_CM`, `AGE`) e `src/Body.tsx` (`HEIGHT_M`) inserisci altezza ed età di chi usa l'app: servono alla stima del dispendio.
+Al primo avvio inserisci altezza ed età in Opzioni → Obiettivi: servono alla stima del dispendio e restano solo sul dispositivo.
 
 ## Impostazioni di partenza
 L'app parte con un piano piatto da 2.000 kcal e senza recupero. Da Opzioni imposti peso obiettivo, piano, il giorno da cui contare gli extra e la data fino a cui recuperarli. Il recupero spalma gli extra su più giorni: taglio = min(debito / giorni rimasti, tetto giornaliero, piano − minimo).

@@ -185,7 +185,7 @@ export function Trend({ settings }: { settings: Settings }) {
         <Text style={[s.sub, { marginTop: 8 }]}>Medie per settimana (lunedì–domenica), solo sui giorni registrati; (Ng) = giorni con voci. Peso e passi da Salute.</Text>
       </View>
 
-      <BodyCard />
+      <BodyCard heightCm={settings.heightCm} />
       <LabsCard />
     </ScrollView>
   );

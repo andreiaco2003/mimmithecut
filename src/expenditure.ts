@@ -1,4 +1,4 @@
-import { Workout } from "./types";
+import { Settings, Workout } from "./types";
 import { fitWeight } from "./forecast";
 import { addDays } from "./util";
 
@@ -6,8 +6,6 @@ import { addDays } from "./util";
    Il fattore si ricava confrontando il modello con il dispendio "osservato" (kcal mangiate meno variazione di peso × 7.700 kcal/kg)
    su una finestra mobile di 28 giorni, ed è limitato tra 0,90 e 1,35. Più settimane di dati → margine più stretto. */
 
-/* Altezza e età di chi usa l'app: modificali qui (e HEIGHT_M in Body.tsx) prima di compilare. */
-export const HEIGHT_CM = 170, AGE = 30;
 const KCAL_KG = 7700;
 /* Punto di partenza del fattore (dispendio reale / stimato da passi e attività): 1,19, tarato su periodi con pesi e passi veri di Salute e pasti registrati bene. */
 const PRIOR_MEAN = 1.19;
@@ -34,7 +32,9 @@ export interface Est {
   calibrated: boolean;
 }
 
-export const bmrOf = (kg: number) => 10 * kg + 6.25 * HEIGHT_CM - 5 * AGE + 5;
+/** Chi usa l'app: altezza ed età si impostano nelle Opzioni. */
+export type Who = Pick<Settings, "heightCm" | "age">;
+export const bmrOf = (kg: number, who: Who) => 10 * kg + 6.25 * who.heightCm - 5 * who.age + 5;
 export const stepsKcal = (kg: number, steps: number) => 0.5 * kg * steps * 0.00075; // 0,5 kcal/kg/km, passo 0,75 m
 /** Costo netto di una seduta: ~10 kcal per serie di lavoro (limiti 120-350); corsa/altro con valori fissi. */
 export function trainKcal(ws: Workout[]): number {
@@ -48,19 +48,19 @@ export function trainKcal(ws: Workout[]): number {
   return t;
 }
 /** Modello di partenza per un giorno: base + passi + allenamento + digestione (10% di quanto mangi). */
-export const priorDay = (kg: number, steps: number, train: number, intake: number) =>
-  bmrOf(kg) + stepsKcal(kg, steps) + train + 0.1 * intake;
+export const priorDay = (who: Who, kg: number, steps: number, train: number, intake: number) =>
+  bmrOf(kg, who) + stepsKcal(kg, steps) + train + 0.1 * intake;
 
 export function estimate(opts: {
-  today: string; kg: number; days: Record<string, DayIn>; workouts: Workout[]; wDaily: Record<string, number>; planKcal: number;
+  who: Who; today: string; kg: number; days: Record<string, DayIn>; workouts: Workout[]; wDaily: Record<string, number>; planKcal: number;
 }): Est {
-  const { today, kg, days, workouts, wDaily, planKcal } = opts;
+  const { who, today, kg, days, workouts, wDaily, planKcal } = opts;
   const stepsAll = Object.values(days).map(d => d.steps).filter((x): x is number => x != null && x > 0);
   const stepsDef = stepsAll.length ? stepsAll.reduce((a, b) => a + b, 0) / stepsAll.length : 8000;
   const trainOn = (d: string) => trainKcal(workouts.filter(w => w.date === d));
   const model = (d: string) => {
     const x = days[d];
-    return priorDay(kg, x?.steps != null && x.steps > 0 ? x.steps : stepsDef, trainOn(d), x?.kcal != null && x.kcal > 0 ? x.kcal : planKcal);
+    return priorDay(who, kg, x?.steps != null && x.steps > 0 ? x.steps : stepsDef, trainOn(d), x?.kcal != null && x.kcal > 0 ? x.kcal : planKcal);
   };
 
   // Finestra di taratura: da 28 a 56 giorni chiusi. Si allarga solo se i giorni registrati sono quasi tutti (≥90%) a partire dal primo giorno loggato,
@@ -90,7 +90,7 @@ export function estimate(opts: {
   const m7 = last7.reduce((a, d) => a + model(d), 0) / 7;
   const typSteps = (() => { const v = last7.map(d => days[d]?.steps).filter((x): x is number => x != null && x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : stepsDef; })();
   const intake7 = (() => { const v = last7.map(d => days[d]?.kcal).filter((x): x is number => x != null && x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : planKcal; })();
-  const rest = factor * priorDay(kg, typSteps, 0, intake7), train = factor * priorDay(kg, typSteps, trainKcal([{ kind: "A", sets: Array(20).fill({ ex: "", kg: 0, reps: 0 }) } as unknown as Workout]), intake7);
+  const rest = factor * priorDay(who, kg, typSteps, 0, intake7), train = factor * priorDay(who, kg, typSteps, trainKcal([{ kind: "A", sets: Array(20).fill({ ex: "", kg: 0, reps: 0 }) } as unknown as Workout]), intake7);
   const sd = Math.max(40, sdF * m7);
   const level: Est["level"] = sd > 170 ? "bassa" : sd > 110 ? "media" : "buona";
   const wData = fw && logged.length >= 14 ? Math.round(100 * (1 / sdF ** 2 - 1 / PRIOR_SD ** 2) / (1 / sdF ** 2)) : 0;

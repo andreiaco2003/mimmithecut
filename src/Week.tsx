@@ -77,7 +77,7 @@ export function Week({ settings }: { settings: Settings }) {
   const saltAvg = saDays.length ? saDays.reduce((a, d) => a + saltDay(d), 0) / saDays.length : 0;
   const activeSupps = (data?.sp ?? []).filter(x => last7.some(d => d >= x.from));
   const kgNow = wNow ?? (Object.keys(wDaily).sort().map(d => wDaily[d]).pop() ?? 81);
-  const est = rowsL ? estimate({ today, kg: kgNow, days: estDays, workouts: ws, wDaily, planKcal: planAvg }) : null;
+  const est = rowsL ? estimate({ who: settings, today, kg: kgNow, days: estDays, workouts: ws, wDaily, planKcal: planAvg }) : null;
   const tdee = est ? est.avg7 : null;
   const expLoss = est && kAvg != null ? ((est.avg7 - kAvg) * 7) / 7700 : null; // kg/settimana attesi dal modello
 

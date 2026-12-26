@@ -6,4 +6,5 @@ export const DEFAULTS: Settings = {
   protGoal: 120, protMin: 100, sheetRow0Date: "", sheetRow0: 2,
   showScore: false, targetKg: 0, rateMin: 0.4, rateMax: 0.6, sheetUrl: "", sheetToken: "", autoSync: false,
   adaptive: false, adaptCap: 100, adaptFrom: "", recoveryEnd: "", minTarget: 1800,
+  heightCm: 170, age: 30,
 };
