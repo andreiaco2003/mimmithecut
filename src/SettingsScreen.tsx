@@ -11,6 +11,7 @@ import { LOC } from "./lang";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
 import { FoodsModal } from "./Foods";
+import { MaintEditor } from "./MaintEditor";
 import { EXPIRY_DAYS, Expiry, expiryText, loadExpiry, markInstalled } from "./expiry";
 
 
@@ -36,7 +37,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const [rEnd, setREnd] = useState(settings.recoveryEnd);
   const [sc, setSc] = useState(settings.showScore);
   /* Quando le impostazioni cambiano da fuori (ripristino di un backup) i campi le seguono: altrimenti "Salva" rimetterebbe i valori vecchi. */
-  const settingsKey = JSON.stringify(settings);
+  const settingsKey = JSON.stringify({ ...settings, maint: undefined }); // i periodi si salvano a parte: non devono azzerare i campi non ancora salvati
   useEffect(() => {
     setGoal(String(settings.protGoal)); setMin(String(settings.protMin)); setTk(String(settings.targetKg || ""));
     setHt(String(settings.heightCm)); setAge(String(settings.age)); setAda(settings.adaptive); setCap(String(settings.adaptCap)); setMinT(String(settings.minTarget));
@@ -299,6 +300,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         </View>
         <Text style={[s.sub, { marginBottom: 10 }]}>Altezza ed età servono a stimare quanto consumi.</Text>
         <Pressable style={s.btn} onPress={save}><Text style={s.btnText}>Salva</Text></Pressable>
+        <MaintEditor settings={settings} onChange={onChange} />
       </Acc>
     </ScrollView>
   );

@@ -18,6 +18,8 @@ export interface Entry {
   salt?: number | null;
 }
 export interface PlanStep { from: string; real: number; virt?: number }
+/** Periodo di mantenimento: dal primo all'ultimo giorno compresi, con un target proprio. */
+export interface Maint { from: string; to: string; kcal: number; name?: string }
 export interface Settings {
   plan: PlanStep[];
   protGoal: number; protMin: number;
@@ -34,6 +36,8 @@ export interface Settings {
   adaptive: boolean; adaptCap: number; adaptFrom: string; recoveryEnd: string; minTarget: number;
   /** Altezza (cm) ed età di chi usa l'app: servono alla stima del dispendio e al biavettore. */
   heightCm: number; age: number;
+  /** Periodi di mantenimento (facoltativo: i backup vecchi non ce l'hanno). */
+  maint?: Maint[];
 }
 /** Una riga di un pasto tipo: copia di una voce del diario. */
 export interface TItem { foodId: string | null; name: string; qty: number; unit: Unit; kcal: number; p: number; c: number; f: number; type: Kind; est: boolean; salt?: number | null }

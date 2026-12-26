@@ -51,6 +51,6 @@ export function useOverview(settings: Settings, tick?: unknown, wake = 0): Overv
       if (on) setOv(o);
     })().catch(() => {});
     return () => { on = false; };
-  }, [today, tick, wake, settings.protMin, settings.adaptFrom]);
+  }, [today, tick, wake, settings.protMin, settings.adaptFrom, settings.maint]);
   return ov;
 }

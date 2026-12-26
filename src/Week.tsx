@@ -11,6 +11,7 @@ import { Entry, Workout } from "./types";
 import { healthAvailable, readRange, HealthRange } from "./health";
 import { adaptSchedule, baseKcal, dayTarget, plan } from "./plan";
 import { useAdaptation } from "./adapt";
+import { maintAt, maintText } from "./maint";
 import { STEPS_MIN, useScore } from "./score";
 import { FREE_KCAL, FREE_MAX, FreeMeal, loadFree, parseKcal, saveFree, weekBudget } from "./budget";
 import { monday } from "./workout";
@@ -86,8 +87,10 @@ export function Week({ settings }: { settings: Settings }) {
   const tdee = est ? est.avg7 : null;
   const expLoss = est && kAvg != null ? ((est.avg7 - kAvg) * 7) / 7700 : null; // kg/settimana attesi dal modello
 
+  const mt = maintAt(settings, today);
   let status = "";
-  if (rate != null) {
+  if (rate != null && mt) status = "in mantenimento"; // niente giudizio sul ritmo
+  else if (rate != null) {
     const loss = -rate;
     if (loss < 0.05) { status = "Peso fermo"; }
     else if (loss < settings.rateMin) { status = "Più lento del target"; }
@@ -98,7 +101,11 @@ export function Week({ settings }: { settings: Settings }) {
 
 
   // Budget della settimana (lun-dom): somma dei target del piano, quanto è già stato mangiato e cosa resta.
-  const wk = weekBudget({ today, target: d => plan(settings, d).real - (d >= today ? ad.adj : 0), eaten: d => byDay[d]?.kcal || 0, free: data?.free ?? null }); // da oggi in poi vale il target adeguato agli extra
+  // Taglio da oggi in poi: nei giorni di mantenimento non c'è; se oggi è mantenimento, i giorni dopo usano quello del calendario di recupero.
+  const later: Record<string, number> = {};
+  if (mt) for (const r of adaptSchedule(settings, today, ad.eaten).rows) later[r.date] = r.adj;
+  const cut = (d: string) => maintAt(settings, d) ? 0 : mt ? later[d] ?? 0 : ad.adj;
+  const wk = weekBudget({ today, target: d => plan(settings, d).real - (d >= today ? cut(d) : 0), eaten: d => byDay[d]?.kcal || 0, free: data?.free ?? null }); // da oggi in poi vale il target adeguato agli extra
   const wkBudget = wk.budget, wkUsed = wk.used, wkLeft = wk.left, wkAhead = wk.ahead, wkPerDay = wk.perDay;
   const KCAL_FLOOR = settings.minTarget;
   const wkLow = wk.perOther != null ? wk.perOther : wkPerDay; // col pasto libero il minimo si controlla sugli altri giorni
@@ -132,7 +139,7 @@ export function Week({ settings }: { settings: Settings }) {
 
   const fd = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "numeric" });
   const trendKg = fc?.trendNow ?? wNow;
-  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, since, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? ad.adj : 0).target }) : null;
+  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, since, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? cut(d) : 0).target }) : null;
   const simK = wi ?? Math.round((kAvg ?? planAvg) / 50) * 50;
   const sim = ol ? whatIf({ today, trendKg: ol.trendKg, tdee: tdee!, kcal: simK, goal: settings.targetKg }) : { rate: 0, goalDate: null, goalWeeks: null };
 
@@ -141,7 +148,8 @@ export function Week({ settings }: { settings: Settings }) {
   const sg = (x: number) => (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x));
   const bal = dayDiff(yest, since) >= 0 ? (() => {
     const base = baseKcal(settings), eaten = closedRows.reduce((x, r) => x + r.kcal, 0), nDays = closedRows.length, totDays = dayDiff(yest, since) + 1;
-    return { base, eaten, nDays, missing: Math.max(0, totDays - nDays), net: eaten - base * nDays, todayK: (data?.all ?? []).find(r => r.date === today)?.kcal ?? 0 };
+    const planned = closedRows.reduce((x, r) => x + (maintAt(settings, r.date)?.kcal ?? base), 0);
+    return { base, planned, eaten, nDays, missing: Math.max(0, totDays - nDays), net: eaten - planned, todayK: (data?.all ?? []).find(r => r.date === today)?.kcal ?? 0 };
   })() : null;
 
   return (
@@ -157,6 +165,8 @@ export function Week({ settings }: { settings: Settings }) {
           <Text style={s.heroSub}>{healthAvailable ? "Servono almeno 2 pesate a settimana in Salute per calcolare il ritmo." : "Il peso arriva da Salute (solo iPhone)."}</Text>
         )}
       </View>
+
+      {mt && <View style={[s.banner, { marginTop: 12, marginBottom: 0 }]}><Text style={[s.t, { fontWeight: "700" }]}><Text>{maintText(mt)}</Text>{!!mt.name && <Text> · {mt.name}</Text>}</Text><Text style={[s.sub, { marginTop: 2 }]}>Target {fmt(mt.kcal)} kcal al giorno. Il conto degli extra è fermo e il peso non deve scendere.</Text></View>}
 
       <View style={s.chips}>
         <View style={s.chip}><Text style={s.chipV}>{toGo != null ? (toGo > 0 ? fmt(toGo, 1) : "✓") : "—"}</Text><Text style={s.chipL}>KG ALL'OBIETTIVO</Text></View>
@@ -390,7 +400,7 @@ export function Week({ settings }: { settings: Settings }) {
         <View style={s.card}>
           <Text style={[s.section, { marginBottom: 6 }]}>Dal {parse(since).toLocaleDateString(LOC(), { day: "numeric", month: "long" })} a ieri</Text>
           <View style={s.row}><Text style={s.t}>Mangiato in totale</Text><Text style={[s.t, { fontWeight: "700" }]}>{fmt(bal.eaten)} kcal</Text></View>
-          <View style={s.row}><Text style={s.sub}>{bal.nDays} giorni registrati · media {fmt(bal.eaten / Math.max(1, bal.nDays))} al giorno</Text><Text style={s.sub}>previsti {fmt(bal.base * bal.nDays)}</Text></View>
+          <View style={s.row}><Text style={s.sub}>{bal.nDays} giorni registrati · media {fmt(bal.eaten / Math.max(1, bal.nDays))} al giorno</Text><Text style={s.sub}>previsti {fmt(bal.planned)}</Text></View>
           <View style={[s.row, { marginTop: 8, paddingTop: 8, borderTopWidth: 0.5, borderColor: c.line }]}><Text style={s.t}>In più rispetto a {fmt(bal.base)} al giorno</Text><Text style={[s.t, { fontWeight: "800", color: bal.net > 0 ? c.warn : c.accent }]}>{sg(bal.net)} kcal</Text></View>
           <Text style={[s.sub, { marginTop: 4 }]}>Conta tutto ciò che hai mangiato davvero, stime incluse; il recupero virtuale no.{bal.missing > 0 ? ` ${bal.missing} giorni senza registrazioni non sono contati.` : ""}{bal.todayK > 0 ? ` Oggi finora ${fmt(bal.todayK)} kcal (non incluse).` : ""}</Text>
         </View>
@@ -401,10 +411,10 @@ export function Week({ settings }: { settings: Settings }) {
           <Text style={[s.section, { marginBottom: 6 }]}>Come recuperi gli extra</Text>
           {ad.debt > 0 ? (
             <>
-              <Text style={s.t}>Da recuperare {fmt(ad.debt)} kcal sopra il piano dal {parse(settings.adaptFrom).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" })} ({fmt(baseKcal(settings))}). Vengono ripartite su {ad.daysLeft} giorni, fino al {settings.recoveryEnd ? parse(settings.recoveryEnd).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" }) : "—"}: oggi il target scende di {fmt(ad.adj)} kcal.</Text>
+              <Text style={s.t}>Da recuperare {fmt(ad.debt)} kcal sopra il piano dal {parse(settings.adaptFrom).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" })} ({fmt(baseKcal(settings))}). Vengono ripartite su {ad.daysLeft} giorni, fino al {settings.recoveryEnd ? parse(settings.recoveryEnd).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" }) : "—"}{mt ? ". Durante il mantenimento il conto è fermo." : `: oggi il target scende di ${fmt(ad.adj)} kcal.`}</Text>
               {ad.capped && <Text style={[s.sub, { marginTop: 4 }]}>Il tetto di {settings.adaptCap} kcal al giorno limita l'adeguamento: restano circa {fmt(ad.left)} kcal oltre la fine del recupero.</Text>}
             </>
-          ) : <Text style={s.t}>Nessun extra da recuperare: il target è quello del piano ({fmt(baseKcal(settings))} kcal).</Text>}
+          ) : <Text style={s.t}>Nessun extra da recuperare: il target è quello {mt ? "del mantenimento" : "del piano"} ({fmt(mt ? mt.kcal : baseKcal(settings))} kcal).</Text>}
           <Text style={[s.sub, { marginTop: 6, marginBottom: 4 }]}>Ogni sgarro si aggiunge al conto e si spalma sui giorni fino alla data finale, così il taglio quotidiano resta piccolo. Niente digiuno né cardio extra.</Text>
           <Pressable style={[s.btn2, { marginTop: 4, marginBottom: 8 }]} onPress={() => setShowSched(true)}><Text style={s.btn2Text}>Vedi il calcolo giorno per giorno</Text></Pressable>
           {Array.from({ length: 7 }, (_, i) => addDays(today, i)).map(dd => {
@@ -412,7 +422,7 @@ export function Week({ settings }: { settings: Settings }) {
             return (
               <View key={dd} style={[s.row, { paddingVertical: 6, borderTopWidth: 0.5, borderColor: c.line }]}>
                 <Text style={s.t}>{dd === today ? "Oggi" : parse(dd).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" })}</Text>
-                <Text style={[s.sub, { flex: 1, textAlign: "center" }]}>{g.extra > 0 ? `${fmt(g.base)} − ${fmt(g.extra)}` : "target del piano"}</Text>
+                <Text style={[s.sub, { flex: 1, textAlign: "center" }]}>{g.extra > 0 ? `${fmt(g.base)} − ${fmt(g.extra)}` : maintAt(settings, dd) ? "mantenimento" : "target del piano"}</Text>
                 <Text style={[s.t, { fontWeight: "700", minWidth: 70, textAlign: "right" }]}>{fmt(g.target)} kcal</Text>
               </View>
             );
@@ -451,11 +461,11 @@ export function Week({ settings }: { settings: Settings }) {
                     <View style={[s.row, { paddingVertical: 7, borderTopWidth: 0.5, borderColor: c.line, backgroundColor: item.kind === "today" ? c.accentSoft : "transparent" }]}>
                       <View style={{ flex: 1, paddingRight: 8 }}>
                         <Text style={[s.t, item.kind === "today" && { fontWeight: "800" }]}>{fmtD(item.date, { weekday: "short", day: "numeric", month: "short" })}</Text>
-                        <Text style={s.sub}>{item.kind === "past" ? (item.missing ? "non registrato, non conta" : `mangiato ${fmt(item.eaten ?? 0)} (${sg((item.eaten ?? 0) - base)} rispetto al piano)`) : item.kind === "today" ? "in corso" : "previsto"} · debito prima: {fmt(item.debt)}</Text>
+                        <Text style={s.sub}>{item.kind === "past" ? (item.missing ? "non registrato, non conta" : item.maint ? `mangiato ${fmt(item.eaten ?? 0)}, non conta` : `mangiato ${fmt(item.eaten ?? 0)} (${sg((item.eaten ?? 0) - base)} rispetto al piano)`) : item.kind === "today" ? "in corso" : "previsto"} · debito prima: {fmt(item.debt)}</Text>
                       </View>
                       <View style={{ alignItems: "flex-end" }}>
                         <Text style={[s.t, { fontWeight: "700" }]}>{fmt(item.target)} kcal</Text>
-                        <Text style={s.sub}>{item.adj > 0 ? `recupero −${fmt(item.adj)}` : "senza recupero"}</Text>
+                        <Text style={s.sub}>{item.adj > 0 ? `recupero −${fmt(item.adj)}` : item.maint ? "mantenimento" : "senza recupero"}</Text>
                       </View>
                     </View>
                   )}

@@ -8,6 +8,7 @@ import { addEntry, dayEntries, deleteEntry, getSettings, getTemplates, kvGet, kv
 import { SALT_LIMIT, saltFoods } from "./src/salt";
 import { adaptSchedule, dayTarget, totals } from "./src/plan";
 import { useAdaptation } from "./src/adapt";
+import { maintAt, maintText } from "./src/maint";
 import { healthAvailable, readHealth, HealthDay } from "./src/health";
 import { DEFAULTS } from "./src/defaults";
 import { Entry, MEALS, Settings } from "./src/types";
@@ -138,10 +139,11 @@ function AppInner() {
   const sched = adaptSchedule(settings, ymd(new Date()), ad.eaten), adjOf: Record<string, number> = {};
   for (const r of sched.rows) adjOf[r.date] = r.adj;
   const tg = dayTarget(settings, date, adjOf[date] ?? 0), tgNext = dayTarget(settings, addDays(date, 1), adjOf[addDays(date, 1)] ?? 0);
+  const mt = maintAt(settings, date), mtNow = !!maintAt(settings, ymd(new Date()));
   const left = tg.target - t.k, pct = Math.min(100, Math.max(0, (t.k / tg.target) * 100));
   const nowD = new Date();
-  const dayV = date <= ymd(nowD) ? moodFor({ eaten: t.k, target: tg.target, prot: t.p, protMin: settings.protMin, hour: nowD.getHours(), isToday: date === ymd(nowD), hasItems: items.some(x => x.type === "food") }) : null;
-  const verdict = dayV ? combine(dayV, date === ymd(nowD) ? weekMood(ov, settings) : null) : null;
+  const dayV = date <= ymd(nowD) ? moodFor({ eaten: t.k, target: tg.target, prot: t.p, protMin: settings.protMin, hour: nowD.getHours(), isToday: date === ymd(nowD), hasItems: items.some(x => x.type === "food"), maint: !!mt }) : null;
+  const verdict = dayV ? combine(dayV, date === ymd(nowD) ? weekMood(ov, settings, mtNow) : null) : null;
   const label = date === ymd(new Date()) ? "Oggi" : parse(date).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
 
   const expMsg = expiryReminder(expiry);
@@ -228,7 +230,8 @@ function AppInner() {
             <Text style={[s.heroT, { fontSize: 22, fontWeight: "800" }]}>{fmt(tg.target)}</Text>
           </View>
         </View>
-        <Text style={[s.heroSub, { marginTop: 12 }]}>{`Base ${fmt(tg.base)}` + (tg.rec > 0 ? ` − recupero ${fmt(tg.rec)}` : "") + (tg.extra > 0 ? ` − extra ${fmt(tg.extra)}` : "") + (tg.rec === 0 && tg.extra === 0 ? ", nessun recupero oggi" : "")}{tgNext ? ` · domani ${fmt(tgNext.target)}` : ""}</Text>
+        {mt && <Text style={[s.heroT, { marginTop: 12, fontWeight: "700" }]}><Text>{maintText(mt)}</Text>{!!mt.name && <Text> · {mt.name}</Text>}</Text>}
+        <Text style={[s.heroSub, { marginTop: mt ? 4 : 12 }]}>{`Base ${fmt(tg.base)}` + (tg.rec > 0 ? ` − recupero ${fmt(tg.rec)}` : "") + (tg.extra > 0 ? ` − extra ${fmt(tg.extra)}` : "") + (tg.rec === 0 && tg.extra === 0 ? ", nessun recupero oggi" : "")}{tgNext ? ` · domani ${fmt(tgNext.target)}` : ""}</Text>
       </View>
 
       <View style={s.chips}>

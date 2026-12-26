@@ -4,6 +4,7 @@ import { Body, Entry, Food, Settings, Template, Workout } from "./types";
 import { DEFAULTS } from "./defaults";
 import { mergedFood } from "./duplicates";
 import { isYmd, uid } from "./util";
+import { cleanMaint } from "./maint";
 
 let _db: SQLite.SQLiteDatabase | null = null;
 let _opening: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -104,6 +105,7 @@ function cleanSettings(s: Settings): Settings {
   for (const k of ["adaptFrom", "recoveryEnd", "sheetRow0Date"]) if (o[k] !== "" && !isYmd(o[k])) o[k] = def[k];
   const plan = (Array.isArray(o.plan) ? o.plan : []).filter((x: any) => x && isYmd(x.from) && Number.isFinite(x.real) && x.real > 0);
   o.plan = plan.length ? plan : def.plan;
+  if (o.maint !== undefined) o.maint = cleanMaint(o.maint);
   return o;
 }
 export async function getSettings(): Promise<Settings> {
