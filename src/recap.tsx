@@ -5,7 +5,7 @@ import { dayTotalsRange, kvGet, kvSet, listWorkouts } from "./db";
 import { healthAvailable, readRange } from "./health";
 import { plan } from "./plan";
 import { computeScore, Score } from "./score";
-import { monday, isLift } from "./workout";
+import { monday, isLift, loadPlan } from "./workout";
 import { Settings } from "./types";
 import { addDays, fmt, ymd } from "./util";
 import { useTheme } from "./theme";
@@ -28,6 +28,7 @@ export function useRecap(settings: Settings, tick?: unknown) {
       for (const x of rows) byDay[x.date] = x;
       const steps: Record<string, number> = {}; let wk: { date: string; kg: number }[] = [];
       if (healthAvailable) { try { const h = await readRange(addDays(mon, -14), to); Object.assign(steps, h.steps); wk = h.weights; } catch {} }
+      await loadPlan();
       const ws = await listWorkouts();
       const lifts = ws.filter(w => isLift(w) && w.date >= from && w.date <= to).length;
       const score = computeScore(settings, byDay, steps, lifts, mon);

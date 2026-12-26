@@ -64,10 +64,11 @@ export function weekMood(o: Overview | null, s: { protMin: number; rateMin: numb
     tips.push({ sev: 1, text: `Scendi di ${f2(o.rate)} kg/sett: più veloce del previsto, attenzione a forza e muscolo. Non tagliare altro, anzi tieni le kcal del piano.` });
   }
 
-  // Allenamenti (3 a settimana)
-  if (o.sessions7 >= 3) chips.push({ label: "Allenamenti", value: `${o.sessions7}/3`, ok: true });
-  else if (o.sessions7 === 2) { warn++; chips.push({ label: "Allenamenti", value: "2/3", ok: false }); tips.push({ sev: 1, text: "Hai fatto 2 allenamenti negli ultimi 7 giorni: ne manca uno per il mantenimento del muscolo." }); }
-  else { bad++; chips.push({ label: "Allenamenti", value: `${o.sessions7}/3`, ok: false }); tips.push({ sev: 0, text: `Solo ${o.sessions7} ${o.sessions7 === 1 ? "allenamento" : "allenamenti"} in 7 giorni: nel cut sono i pesi a dire al corpo di tenere il muscolo, non saltarli.` }); }
+  // Allenamenti: quanti ne chiede la scheda scelta
+  const n = o.sessions7, g = o.sessGoal, nTxt = `${n} ${n === 1 ? "allenamento" : "allenamenti"}`, done = n >= g;
+  chips.push({ label: "Allenamenti", value: `${n}/${g}`, ok: done });
+  if (!done && n > 0 && n === g - 1) { warn++; tips.push({ sev: 1, text: `Hai fatto ${nTxt} negli ultimi 7 giorni: ne manca uno per il mantenimento del muscolo.` }); }
+  else if (!done) { bad++; tips.push({ sev: 0, text: `Solo ${nTxt} in 7 giorni: nel cut sono i pesi a dire al corpo di tenere il muscolo, non saltarli.` }); }
 
   // Kcal e proteine
   if (o.kAvg != null && o.loggedDays >= 3) {

@@ -116,7 +116,7 @@ function AppInner() {
 
   const ad = useAdaptation(settings, items);
   const score = useScore(settings, items);
-  const ov = useOverview(settings, items.length);
+  const ov = useOverview(settings, items.length + tab); // anche al cambio scheda: allenamenti o piano possono essere cambiati
   const [recap, closeRecap] = useRecap(settings, items);
   if (!ready) return <View style={s.screen} />;
   const hd = health && health.date === date ? health.d : undefined; // undefined = ancora in lettura

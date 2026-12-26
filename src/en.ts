@@ -200,7 +200,7 @@ export const EN: Record<string, string> = {
   "Grafite": "Graphite",
   "Grassi (g)": "Fat (g)",
   "Hai ancora {} kcal per oggi.": "You still have {} kcal left today.",
-  "Hai fatto 2 allenamenti negli ultimi 7 giorni: ne manca uno per il mantenimento del muscolo.": "You did 2 workouts in the last 7 days: one is missing to maintain muscle.",
+  "Hai fatto {} {} negli ultimi 7 giorni: ne manca uno per il mantenimento del muscolo.": "You did {} {} in the last 7 days: one is missing to maintain muscle.",
   "Hai mangiato poco": "You ate little",
   "Hai superato il target di molto: ormai goditela, domani target normale, senza compensare.": "You've gone well over the target: enjoy it now, tomorrow back to the normal target, no compensating.",
   "Ho appena reinstallato l'app": "I just reinstalled the app",
