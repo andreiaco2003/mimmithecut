@@ -7,7 +7,7 @@ import { addDays } from "./util";
    su una finestra mobile di 28 giorni, ed è limitato tra 0,90 e 1,35. Più settimane di dati → margine più stretto. */
 
 /* Altezza e età di chi usa l'app: modificali qui (e HEIGHT_M in Body.tsx) prima di compilare. */
-export const HEIGHT_CM = 178, AGE = 23;
+export const HEIGHT_CM = 170, AGE = 30;
 const KCAL_KG = 7700;
 /* Punto di partenza del fattore (dispendio reale / stimato da passi e attività): 1,19, tarato su periodi con pesi e passi veri di Salute e pasti registrati bene. */
 const PRIOR_MEAN = 1.19;

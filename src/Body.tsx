@@ -36,7 +36,7 @@ const FIELDS: { k: NK; label: string; unit: string; dec: number; group: "bia" | 
 const dShort = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "2-digit" });
 const dLong = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" });
 
-const HEIGHT_M = 1.78;
+const HEIGHT_M = 1.70;
 /* Biavector: R/H e Xc/H (Ω/m) delle visite con Rz e Xc. Senza ellissi di riferimento: si legge lo spostamento tra visite. */
 function Vector({ list }: { list: Body[] }) {
   const { c, s } = useTheme();
