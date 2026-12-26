@@ -140,10 +140,10 @@ const EX_RENAME: Record<string, string> = { "T-Bar / Row": "T-Bar", "Chest press
 const exName = (n: string) => EX_RENAME[n] || n;
 export async function listWorkouts(): Promise<Workout[]> {
   const rows = await (await db()).getAllAsync<any>("SELECT * FROM workouts ORDER BY date, rowid");
-  return rows.map(r => { let d: any = {}; try { d = JSON.parse(r.data || "{}"); } catch {} return { id: r.id, date: r.date, kind: r.kind, note: r.note || "", sets: (d.sets || []).map((x: any) => ({ ...x, ex: exName(x.ex) })), skipped: (d.skipped || []).map(exName) }; });
+  return rows.map(r => { let d: any = {}; try { d = JSON.parse(r.data || "{}"); } catch {} return { id: r.id, date: r.date, kind: r.kind, note: r.note || "", sets: (d.sets || []).map((x: any) => ({ ...x, ex: exName(x.ex) })), skipped: (d.skipped || []).map(exName), ...(d.min > 0 ? { min: Number(d.min) } : {}) }; });
 }
 export async function saveWorkout(w: Workout) {
-  await (await db()).runAsync("INSERT OR REPLACE INTO workouts(id,date,kind,note,data) VALUES(?,?,?,?,?)", w.id, w.date, w.kind, w.note, JSON.stringify({ sets: w.sets, skipped: w.skipped }));
+  await (await db()).runAsync("INSERT OR REPLACE INTO workouts(id,date,kind,note,data) VALUES(?,?,?,?,?)", w.id, w.date, w.kind, w.note, JSON.stringify({ sets: w.sets, skipped: w.skipped, min: w.min }));
 }
 export async function deleteWorkout(id: string) { await (await db()).runAsync("DELETE FROM workouts WHERE id = ?", id); }
 export async function getBody(): Promise<Body[]> { try { return (JSON.parse((await kvGet("body")) || "[]") as Body[]).sort((a, b) => a.date.localeCompare(b.date)); } catch { return []; } }
@@ -192,7 +192,7 @@ export async function importAll(json: string): Promise<{ foods: number; entries:
   if (Array.isArray(o.supps)) { const cur = await getSupps(); const names = new Set(cur.map(x => x.name)); await saveSupps([...cur, ...o.supps.filter((x: Supp) => !names.has(x.name))]); }
   if (o.saltDays && typeof o.saltDays === "object") for (const day of Object.keys(o.saltDays)) { if (!(await saltAdded(day))) await setSaltAdded(day, Number(o.saltDays[day]) || 0); }
   if (o.suppDays && typeof o.suppDays === "object") for (const day of Object.keys(o.suppDays)) { const cur = await takenOn(day); await setTaken(day, Array.from(new Set([...cur, ...o.suppDays[day]]))); }
-  if (Array.isArray(o.workouts)) for (const w of o.workouts) await saveWorkout({ id: w.id, date: w.date, kind: w.kind, note: w.note || "", sets: w.sets || [], skipped: w.skipped || [] });
+  if (Array.isArray(o.workouts)) for (const w of o.workouts) await saveWorkout({ id: w.id, date: w.date, kind: w.kind, note: w.note || "", sets: w.sets || [], skipped: w.skipped || [], ...(Number.isFinite(w.min) && w.min > 0 ? { min: w.min } : {}) });
   if (typeof o.planSel === "string") await kvSet("plan_sel", o.planSel); // scheda di allenamento scelta
   const wkOf = (v: unknown): string => { try { return JSON.parse(String(v || "null"))?.week || ""; } catch { return ""; } };
   if (wkOf(o.freeMeal) && wkOf(o.freeMeal) >= wkOf(await kvGet("free_meal"))) await kvSet("free_meal", o.freeMeal); // pasto libero: uno di una settimana vecchia non cancella quello attuale

@@ -6,7 +6,8 @@ import { Alert, Text, TextInput } from "./i18n";
 import { deleteWorkout, listWorkouts, saveWorkout } from "./db";
 import { clearDraft, Draft, DraftRow as Row, draftSets, loadDraft, saveDraft } from "./draft";
 import { Chart } from "./Chart";
-import { Acc, PromptModal } from "./ui";
+import { Acc } from "./ui";
+import { CARDIO, MIN_MAX, cardioText, cardioTip, cardioWeek } from "./cardio";
 import { Calendar } from "./Calendar";
 import { AnimBar, Confetti, Pop, smooth } from "./anim";
 import { PLANS, PlanId, SessionKey, altKind, getPlanId, loadPlan, planDef, planExercises, refVol, savePlan, sessionEx, targetWeek, ALL_EX, ALTS, Ex, allAlts, altEx, KIND_LABEL, daysSince, exByName, extraLifts, fmtKg, infoVol, isFlex, restSec, history, isLift, newPRs, nextKind, weekLifts, setCount, suggest, trend, volume, weekly } from "./workout";
@@ -230,6 +231,51 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
   );
 }
 
+/* Attività senza pesi: tipo, minuti, giorno e nota. */
+function CardioModal({ today, onClose, onSave }: { today: string; onClose: () => void; onSave: (w: Workout) => void }) {
+  const { c, s } = useTheme();
+  const [kind, setKind] = useState<WKind>("Corsa");
+  const [min, setMin] = useState("30");
+  const [date, setDate] = useState(today);
+  const [note, setNote] = useState("");
+  const [cal, setCal] = useState(false);
+  const saved = useRef(false);
+  const save = () => {
+    const m = Math.round(num(min));
+    if (!(m > 0 && m <= MIN_MAX)) { Alert.alert("Minuti non validi", `Scrivi quanti minuti è durata, da 1 a ${MIN_MAX}.`); return; }
+    if (saved.current) return; // due tocchi veloci non creano due attività
+    saved.current = true;
+    onSave({ id: uid(), date, kind, note: note.trim(), sets: [], skipped: [], min: m });
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "#0008", justifyContent: "center", padding: 24 }}>
+        <View style={[s.card, { marginBottom: 0 }]}>
+          <Text style={s.h2}>Corsa o altra attività</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10, marginBottom: 12 }}>
+            {CARDIO.map(({ kind: k }) => (
+              <Pressable key={k} onPress={() => setKind(k)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1.5, borderColor: k === kind ? c.accent : c.line, backgroundColor: k === kind ? c.accentSoft : c.card }}>
+                <Text style={[s.t, k === kind && { color: c.accent, fontWeight: "700" }]}>{KIND_LABEL[k]}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <View style={{ flex: 1 }}><Text style={s.label}>Minuti</Text><TextInput style={s.input} value={min} onChangeText={setMin} keyboardType="number-pad" selectTextOnFocus /></View>
+            <View style={{ flex: 1 }}><Text style={s.label}>Data</Text><Pressable style={[s.btn2, { marginTop: 0, paddingHorizontal: 8 }]} onPress={() => setCal(true)}><Text style={s.btn2Text}>{date === today ? "Oggi" : dLabel(date)}</Text></Pressable></View>
+          </View>
+          <Text style={s.label}>Nota (facoltativa)</Text>
+          <TextInput style={s.input} value={note} onChangeText={setNote} placeholder="es. 5 km al parco" placeholderTextColor={c.sub} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Pressable style={[s.btn2, { flex: 1 }]} onPress={onClose}><Text style={s.btn2Text}>Annulla</Text></Pressable>
+            <Pressable style={[s.btn, { flex: 1 }]} onPress={save}><Text style={s.btnText}>Salva</Text></Pressable>
+          </View>
+          <Calendar visible={cal} value={date} onPick={setDate} onClose={() => setCal(false)} />
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 export function Train() {
   const { c, s } = useTheme();
   const [ws, setWs] = useState<Workout[]>([]);
@@ -271,10 +317,8 @@ export function Train() {
   const discard = () => Alert.alert("Scartare la bozza?", "Le serie segnate e non salvate vanno perse.", [{ text: "Annulla", style: "cancel" }, { text: "Scarta", style: "destructive", onPress: async () => { await clearDraft(); setDraft(null); } }]);
 
   const removeW = (w: Workout) => Alert.alert("Eliminare la seduta?", `${KIND_LABEL[w.kind]} · ${dLabel(w.date)}`, [{ text: "Annulla", style: "cancel" }, { text: "Elimina", style: "destructive", onPress: async () => { await deleteWorkout(w.id); setOpen(null); reload(); } }]);
-  const saveOther = async (txt: string) => {
-    const kind: WKind = /cors|run/i.test(txt) ? "Corsa" : "Altro";
-    await saveWorkout({ id: uid(), date: today, kind, note: txt, sets: [], skipped: [] }); setOther(false); reload();
-  };
+  const saveOther = async (w: Workout) => { await saveWorkout(w); setOther(false); reload(); };
+  const minNote = (w: Workout) => [w.min ? `${w.min} min` : "", w.note].filter(Boolean).join(" · "); // le attività vecchie hanno solo la nota
   const arrow = (t: ReturnType<typeof trend>) => (t === "up" ? "▲" : t === "down" ? "▼" : t === "flat" ? "▬" : "·");
 
   return (
@@ -308,6 +352,11 @@ export function Train() {
         {flex && choose && pd.sessions.map(se => (
           <Pressable key={se.key} style={[s.btn2, { backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => begin(se.key)}><Text style={[s.btn2Text, { color: "#fff" }]}>{KIND_LABEL[se.key]}{thisWeek.sets.some(w => w.kind === se.key) && <Text> ✓</Text>}</Text></Pressable>
         ))}
+      </View>
+
+      <View style={s.card}>
+        <Text style={[s.t, { fontWeight: "700" }]}>{cardioText(cardioWeek(ws, today))}</Text>
+        <Text style={[s.sub, { marginTop: 4 }]}>{cardioTip(thisWeek.lifts)} È un consiglio, non un obiettivo.</Text>
       </View>
 
       <View style={s.card}>
@@ -367,7 +416,7 @@ export function Train() {
           <Pressable key={w.id} onPress={() => setOpen(w)} onLongPress={() => removeW(w)} style={[s.row, { borderBottomWidth: 0.5, borderColor: c.line }]}>
             <View style={{ flex: 1 }}>
               <Text style={s.t}>{KIND_LABEL[w.kind]} · {dLabel(w.date)}</Text>
-              <Text style={s.sub}>{isLift(w) ? `${w.sets.reduce((a, x) => a + setCount(x), 0)} serie · ${w.sets.length ? new Set(w.sets.map(x => x.ex)).size : 0} esercizi${skipOf(w).length ? " · non fatti: " + skipOf(w).join(", ") : ""}` : w.note || "—"}</Text>
+              <Text style={s.sub}>{isLift(w) ? `${w.sets.reduce((a, x) => a + setCount(x), 0)} serie · ${w.sets.length ? new Set(w.sets.map(x => x.ex)).size : 0} esercizi${skipOf(w).length ? " · non fatti: " + skipOf(w).join(", ") : ""}` : minNote(w) || "—"}</Text>
             </View>
             <Text style={s.sub}>›</Text>
           </Pressable>
@@ -399,20 +448,20 @@ export function Train() {
             <View style={[s.card, { marginBottom: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: "80%" }]}>
               <View style={s.row}><Text style={s.h2}>{KIND_LABEL[open.kind]} · {dLabel(open.date)}</Text><Pressable onPress={() => setOpen(null)} hitSlop={10}><Text style={[s.t, { color: c.accent, fontWeight: "700" }]}>Chiudi</Text></Pressable></View>
               <ScrollView>
-                {!!open.note && <Text style={[s.sub, { marginBottom: 6 }]}>{open.note}</Text>}
+                {!!minNote(open) && <Text style={[s.sub, { marginBottom: 6 }]}>{minNote(open)}</Text>}
                 {[...new Set(open.sets.map(x => x.ex))].map(name => {
                   const rows = open.sets.filter(x => x.ex === name);
                   return <View key={name} style={{ marginBottom: 6 }}><Text style={s.t}>{name}</Text><Text style={s.sub}>{rows.map(x => `${fmtKg(x.kg)}×${x.reps}${x.n && x.n > 1 ? ` (${x.n} serie)` : ""}`).join(" · ")}</Text></View>;
                 })}
                 {skipOf(open).length > 0 && <Text style={[s.sub, { color: c.warn }]}>Non fatti / non annotati: {skipOf(open).join(", ")}</Text>}
               </ScrollView>
-              {isLift(open) && open.kind !== "Corsa" && open.kind !== "Altro" && <Pressable style={s.btn} onPress={() => { const w = open; setOpen(null); begin(w.kind as SessionKey, w); }}><Text style={s.btnText}>Modifica seduta</Text></Pressable>}
+              {isLift(open) && <Pressable style={s.btn} onPress={() => { const w = open; setOpen(null); begin(w.kind as SessionKey, w); }}><Text style={s.btnText}>Modifica seduta</Text></Pressable>}
               <Pressable style={s.btn2} onPress={() => removeW(open)}><Text style={[s.btn2Text, { color: c.warn }]}>Elimina seduta</Text></Pressable>
             </View>
           )}
         </View>
       </Modal>
-      <PromptModal visible={other} title="Corsa o altra attività" placeholder="es. Corsa 5 km, 30 min" onCancel={() => setOther(false)} onSubmit={saveOther} />
+      {other && <CardioModal today={today} onClose={() => setOther(false)} onSave={saveOther} />}
     </ScrollView>
   );
 }

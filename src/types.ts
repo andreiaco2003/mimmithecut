@@ -53,8 +53,8 @@ export const CATEGORIES = [
 
 /* Allenamenti. Una voce di WSet è una serie; `n` > 1 solo nelle sedute importate dal foglio, dove era annotata una serie sola per esercizio e rappresenta le n serie del piano. */
 export interface WSet { ex: string; kg: number; reps: number; n?: number }
-export type WKind = "A" | "B" | "F1" | "F2" | "U1" | "L1" | "U2" | "L2" | "PU" | "PL" | "LG" | "S1" | "S2" | "S3" | "S4" | "Corsa" | "Altro";
-export interface Workout { id: string; date: string; kind: WKind; note: string; sets: WSet[]; skipped: string[] }
+export type WKind = "A" | "B" | "F1" | "F2" | "U1" | "L1" | "U2" | "L2" | "PU" | "PL" | "LG" | "S1" | "S2" | "S3" | "S4" | "Corsa" | "Cyclette" | "Camminata" | "Altro";
+export interface Workout { id: string; date: string; kind: WKind; note: string; sets: WSet[]; skipped: string[]; /** Minuti, solo per le attività senza pesi (quelle vecchie non li hanno). */ min?: number }
 
 /* Visita dal nutrizionista: BIA e circonferenze. Tutti i valori sono facoltativi. */
 export interface Body {

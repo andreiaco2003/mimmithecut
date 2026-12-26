@@ -123,8 +123,9 @@ export const REF_VOL: Record<string, [number, number]> = {
   "dorso": [12, 14], "petto": [10, 12], "deltoide laterale": [10, 14], "deltoide posteriore": [6, 8],
   "bicipiti": [6, 8], "tricipiti": [6, 8], "quadricipiti": [6, 8], "femorali/glutei": [6, 8], "addome": [6, 9],
 };
-export const KIND_LABEL: Record<string, string> = { A: "Full Body A", B: "Full Body B", F1: "Full Body 1", F2: "Full Body 2", U1: "Upper 1", L1: "Lower 1", U2: "Upper 2", L2: "Lower 2", PU: "Push", PL: "Pull", LG: "Legs", S1: "Base 1", S2: "Base 2", S3: "Spalle, schiena e braccia", S4: "Gambe e richiami", Corsa: "Corsa", Altro: "Altro" };
-export const isLift = (w: Workout) => w.kind !== "Corsa" && w.kind !== "Altro";
+export const KIND_LABEL: Record<string, string> = { A: "Full Body A", B: "Full Body B", F1: "Full Body 1", F2: "Full Body 2", U1: "Upper 1", L1: "Lower 1", U2: "Upper 2", L2: "Lower 2", PU: "Push", PL: "Pull", LG: "Legs", S1: "Base 1", S2: "Base 2", S3: "Spalle, schiena e braccia", S4: "Gambe e richiami", Corsa: "Corsa", Cyclette: "Cyclette", Camminata: "Camminata in salita", Altro: "Altro" };
+const NO_LIFT = ["Corsa", "Cyclette", "Camminata", "Altro"];
+export const isLift = (w: Workout) => !NO_LIFT.includes(w.kind);
 
 export const e1rm = (kg: number, reps: number) => kg * (1 + reps / 30);
 export const monday = (d: string) => { const x = parse(d); const dow = (x.getDay() + 6) % 7; return addDays(d, -dow); };
