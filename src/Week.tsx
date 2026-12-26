@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { LOC, weekLetters } from "./lang";
-import { ActivityIndicator, FlatList, Modal, Pressable, SafeAreaView, ScrollView, View } from "react-native";
-import { Text } from "./i18n";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, View } from "react-native";
+import { Alert, Text, TextInput } from "./i18n";
 import { outlook, whatIf, rateFromKcal } from "./outlook";
 import { dayTotalsRange, listWorkouts, rangeEntries, getSupps, takenRange, Supp, saltAddedRange } from "./db";
 import { SALT_LIMIT, saltFoods } from "./salt";
@@ -12,6 +12,8 @@ import { healthAvailable, readRange, HealthRange } from "./health";
 import { adaptSchedule, baseKcal, dayTarget, plan } from "./plan";
 import { useAdaptation } from "./adapt";
 import { STEPS_MIN, useScore } from "./score";
+import { FREE_KCAL, FREE_MAX, FreeMeal, loadFree, parseKcal, saveFree, weekBudget } from "./budget";
+import { monday } from "./workout";
 import { AnimBar } from "./anim";
 import { Settings } from "./types";
 import { addDays, dayDiff, fmt, parse, ymd } from "./util";
@@ -19,28 +21,31 @@ import { useTheme } from "./theme";
 
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
-type WeekData = { today: string; rows: { date: string; kcal: number; p: number }[]; rowsL: { date: string; kcal: number; p: number }[]; ws: Workout[]; h: HealthRange | null; ents: Entry[]; sp: Supp[]; sd: Record<string, string[]>; sa: Record<string, number>; all: { date: string; kcal: number; p: number }[] };
+type WeekData = { today: string; rows: { date: string; kcal: number; p: number }[]; rowsL: { date: string; kcal: number; p: number }[]; ws: Workout[]; h: HealthRange | null; ents: Entry[]; sp: Supp[]; sd: Record<string, string[]>; sa: Record<string, number>; all: { date: string; kcal: number; p: number }[]; free: FreeMeal | null };
 let weekCache: WeekData | null = null;
 
 export function Week({ settings }: { settings: Settings }) {
   const { c, s } = useTheme();
   const today = ymd(new Date());
+  // Le statistiche partono da qui; il conto degli extra invece parte da adaptFrom.
+  const since = settings.sheetRow0Date || addDays(today, -28);
   // Tutti i dati vengono letti prima di disegnare (niente schermata a metà); alla riapertura si parte dall'ultima lettura e si aggiorna in silenzio.
   const [data, setData] = useState<WeekData | null>(weekCache && weekCache.today === today ? weekCache : null);
   useEffect(() => {
     let on = true;
     (async () => {
       const days7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-      const [rows, rowsL, ws, ents, sp, sd, sa, all, h] = await Promise.all([dayTotalsRange(addDays(today, -13), today), dayTotalsRange(addDays(today, -MAXWIN), today), listWorkouts(), rangeEntries(days7[0], today), getSupps(), takenRange(days7), saltAddedRange(days7), dayTotalsRange(settings.sheetRow0Date || addDays(today, -28), today), healthAvailable ? readRange(addDays(today, -MAXWIN), today) : Promise.resolve(null)]);
-      const d: WeekData = { today, rows, rowsL, ws, h, ents, sp, sd, sa, all };
+      const [rows, rowsL, ws, ents, sp, sd, sa, all, free, h] = await Promise.all([dayTotalsRange(addDays(today, -13), today), dayTotalsRange(addDays(today, -MAXWIN), today), listWorkouts(), rangeEntries(days7[0], today), getSupps(), takenRange(days7), saltAddedRange(days7), dayTotalsRange(since, today), loadFree(today), healthAvailable ? readRange(since < addDays(today, -MAXWIN) ? since : addDays(today, -MAXWIN), today) : Promise.resolve(null)]);
+      const d: WeekData = { today, rows, rowsL, ws, h, ents, sp, sd, sa, all, free };
       weekCache = d;
       if (on) setData(d);
     })();
     return () => { on = false; };
-  }, [today]);
+  }, [today, since]);
   const rows = data?.rows ?? null, rowsL = data?.rowsL ?? null, ws = data?.ws ?? [], h = data?.h ?? null;
   const [wi, setWi] = useState<number | null>(null); // kcal/giorno ipotizzate nel simulatore
   const [showSched, setShowSched] = useState(false);
+  const [editFree, setEditFree] = useState(false);
   const ad = useAdaptation(settings, rows);
   const score = useScore(settings, rows);
   if (!rows || !ad.ready || (settings.showScore && !score)) return <View style={[s.screen, { justifyContent: "center" }]}><ActivityIndicator color={c.accent} /></View>;
@@ -93,14 +98,12 @@ export function Week({ settings }: { settings: Settings }) {
 
 
   // Budget della settimana (lun-dom): somma dei target del piano, quanto è già stato mangiato e cosa resta.
-  const dow = (parse(today).getDay() + 6) % 7; // 0 = lunedì
-  const wkDays = Array.from({ length: 7 }, (_, i) => addDays(today, i - dow));
-  const wkBudget = wkDays.reduce((a, d) => a + plan(settings, d).real - (d >= today ? ad.adj : 0), 0); // da oggi in poi vale il target adeguato agli extra
-  const wkUsed = wkDays.filter(d => d <= today).reduce((a, d) => a + (byDay[d]?.kcal || 0), 0);
-  const wkLeft = wkBudget - wkUsed;
-  const wkAhead = wkDays.filter(d => d > today).length; // giorni ancora da vivere dopo oggi
+  const wk = weekBudget({ today, target: d => plan(settings, d).real - (d >= today ? ad.adj : 0), eaten: d => byDay[d]?.kcal || 0, free: data?.free ?? null }); // da oggi in poi vale il target adeguato agli extra
+  const wkBudget = wk.budget, wkUsed = wk.used, wkLeft = wk.left, wkAhead = wk.ahead, wkPerDay = wk.perDay;
   const KCAL_FLOOR = settings.minTarget;
-  const wkPerDay = wkAhead > 0 ? wkLeft / wkAhead : null;
+  const wkLow = wk.perOther != null ? wk.perOther : wkPerDay; // col pasto libero il minimo si controlla sugli altri giorni
+  const dShort = (d: string) => parse(d).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
+  const setFree = async (f: FreeMeal | null) => { setEditFree(false); await saveFree(f); if (weekCache) weekCache = { ...weekCache, free: f }; setData(x => x && { ...x, free: f }); };
 
   const wDays = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
   const wVals = wDays.map(d => wDaily[d]);
@@ -122,19 +125,19 @@ export function Week({ settings }: { settings: Settings }) {
   }
 
   // Calorie REALI dal giorno di partenza a ieri (stime incluse, recupero escluso): base dei ritmi e delle date.
-  const since = settings.adaptFrom || settings.sheetRow0Date || addDays(today, -28), yest = addDays(today, -1);
+  const yest = addDays(today, -1);
   const closedRows = (data?.all ?? []).filter(r => r.date >= since && r.date <= yest && r.kcal > 0);
   const kSince = closedRows.length >= 7 ? mean(closedRows.map(r => r.kcal)) : null;
   const wSince = (() => { const ds = Object.keys(wDaily).filter(d => d >= since).sort(); return ds.length >= 3 ? mean(ds.slice(0, 3).map(d => wDaily[d])) : null; })();
 
   const fd = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "numeric" });
   const trendKg = fc?.trendNow ?? wNow;
-  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? ad.adj : 0).target }) : null;
+  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, since, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? ad.adj : 0).target }) : null;
   const simK = wi ?? Math.round((kAvg ?? planAvg) / 50) * 50;
   const sim = ol ? whatIf({ today, trendKg: ol.trendKg, tdee: tdee!, kcal: simK, goal: settings.targetKg }) : { rate: 0, goalDate: null, goalWeeks: null };
 
 
-  // Bilancio dal giorno di partenza (2 novembre) a ieri: quanto mangiato, quanto sopra la base e come il piano lo recupera.
+  // Bilancio dal giorno di partenza a ieri: quanto mangiato e quanto sopra il piano.
   const sg = (x: number) => (x > 0 ? "+" : x < 0 ? "−" : "") + fmt(Math.abs(x));
   const bal = dayDiff(yest, since) >= 0 ? (() => {
     const base = baseKcal(settings), eaten = closedRows.reduce((x, r) => x + r.kcal, 0), nDays = closedRows.length, totDays = dayDiff(yest, since) + 1;
@@ -157,7 +160,7 @@ export function Week({ settings }: { settings: Settings }) {
 
       <View style={s.chips}>
         <View style={s.chip}><Text style={s.chipV}>{toGo != null ? (toGo > 0 ? fmt(toGo, 1) : "✓") : "—"}</Text><Text style={s.chipL}>KG ALL'OBIETTIVO</Text></View>
-        <View style={s.chip}><Text style={s.chipV}>{kSince != null ? fmt(kSince) : "—"}</Text><Text style={s.chipL}>KCAL REALI DAL 2/11</Text></View>
+        <View style={s.chip}><Text style={s.chipV}>{kSince != null ? fmt(kSince) : "—"}</Text><Text style={s.chipL}>KCAL REALI DAL {parse(since).toLocaleDateString(LOC(), { day: "numeric", month: "numeric" })}</Text></View>
         <View style={s.chip}><Text style={s.chipV}>{kSince != null && tdee != null ? fmt(rateFromKcal(tdee, kSince), 2) : "—"}</Text><Text style={s.chipL}>KG/SETT ATTESI</Text></View>
       </View>
       {toGo != null && toGo <= 0 && <Text style={[s.sub, { marginTop: 8 }]}>Obiettivo di {settings.targetKg} kg raggiunto: tempo di rivalutare (peso medio, vita, foto, forza).</Text>}
@@ -361,14 +364,26 @@ export function Week({ settings }: { settings: Settings }) {
         <Text style={[s.section, { marginBottom: 6 }]}>Budget della settimana · lun-dom</Text>
         <AnimBar pct={Math.min(100, (wkUsed / wkBudget) * 100)} color={wkUsed > wkBudget ? c.warn : c.accent} track={c.line} />
         <View style={s.row}><Text style={s.t}>{fmt(wkUsed)} di {fmt(wkBudget)} kcal</Text><Text style={s.sub}>{wkLeft >= 0 ? `restano ${fmt(wkLeft)}` : `sopra di ${fmt(-wkLeft)}`}</Text></View>
-        {wkPerDay != null ? (
+        {wk.missing.length > 0 && <Text style={[s.sub, { marginTop: 6, color: c.warn }]}>Conto incompleto: senza voci {wk.missing.map(dShort).join(", ")}. Hai mangiato più di quanto risulta qui.</Text>}
+        {wkPerDay != null && wkLow != null ? (
           <Text style={[s.sub, { marginTop: 6 }]}>
             {wkLeft <= 0 ? `Il budget è finito: nei prossimi ${wkAhead} giorni segui il piano normale, senza recuperare con il digiuno.`
-              : wkPerDay < KCAL_FLOOR ? `Per chiudere in budget resterebbero ${fmt(wkPerDay)} kcal al giorno: è troppo poco, tieni il piano normale e il resto va nella media delle prossime settimane.`
+              : wkLow <= 0 ? `Contando il pasto libero il budget è finito: nei prossimi ${wkAhead} giorni segui il piano normale, senza recuperare con il digiuno.`
+              : wkLow < KCAL_FLOOR ? `Per chiudere in budget resterebbero ${fmt(wkLow)} kcal al giorno: è troppo poco, tieni il piano normale e il resto va nella media delle prossime settimane.`
               : `Nei prossimi ${wkAhead} giorni hai in media ${fmt(wkPerDay)} kcal al giorno per chiudere la settimana nel budget.`}
           </Text>
         ) : <Text style={[s.sub, { marginTop: 6 }]}>Ultimo giorno della settimana: da domani riparte un budget nuovo.</Text>}
-        <Text style={[s.sub, { marginTop: 6 }]}>Un giorno alto si bilancia dentro la settimana, non il giorno dopo: niente digiuno né cardio in più.</Text>
+        {wk.free && (
+          <Text style={[s.t, { marginTop: 8 }]}>
+            {`Pasto libero: ${wk.free.date === today ? "oggi" : dShort(wk.free.date)}, ${fmt(wk.free.kcal)} kcal previste.`}
+            {wkLeft > 0 && wk.perOther != null && wk.perOther >= KCAL_FLOOR && (
+              <Text>{wk.others > 1 ? ` Per gli altri ${wk.others} giorni${wk.withToday ? ", oggi compreso," : ""} hai in media ${fmt(wk.perOther)} kcal al giorno.`
+                : wk.withToday ? ` Per oggi hai ${fmt(wk.perOther)} kcal.` : ` Per l'altro giorno che resta hai ${fmt(wk.perOther)} kcal.`}</Text>
+            )}
+          </Text>
+        )}
+        <Pressable style={s.btn2} onPress={() => setEditFree(true)}><Text style={s.btn2Text}>{wk.free ? "Cambia il pasto libero" : "Pasto libero"}</Text></Pressable>
+        <Text style={[s.sub, { marginTop: 8 }]}>Un giorno alto si bilancia dentro la settimana, non il giorno dopo: niente digiuno né cardio in più.</Text>
       </View>
 
       {bal && (
@@ -386,7 +401,7 @@ export function Week({ settings }: { settings: Settings }) {
           <Text style={[s.section, { marginBottom: 6 }]}>Come recuperi gli extra</Text>
           {ad.debt > 0 ? (
             <>
-              <Text style={s.t}>Da recuperare {fmt(ad.debt)} kcal sopra le {fmt(baseKcal(settings))} al giorno. Vengono ripartite su {ad.daysLeft} giorni, fino al {settings.recoveryEnd ? parse(settings.recoveryEnd).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" }) : "—"}: oggi il target scende di {fmt(ad.adj)} kcal.</Text>
+              <Text style={s.t}>Da recuperare {fmt(ad.debt)} kcal sopra il piano dal {parse(settings.adaptFrom).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" })} ({fmt(baseKcal(settings))}). Vengono ripartite su {ad.daysLeft} giorni, fino al {settings.recoveryEnd ? parse(settings.recoveryEnd).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" }) : "—"}: oggi il target scende di {fmt(ad.adj)} kcal.</Text>
               {ad.capped && <Text style={[s.sub, { marginTop: 4 }]}>Il tetto di {settings.adaptCap} kcal al giorno limita l'adeguamento: restano circa {fmt(ad.left)} kcal oltre la fine del recupero.</Text>}
             </>
           ) : <Text style={s.t}>Nessun extra da recuperare: il target è quello del piano ({fmt(baseKcal(settings))} kcal).</Text>}
@@ -404,6 +419,7 @@ export function Week({ settings }: { settings: Settings }) {
           })}
         </View>
       )}
+      {editFree && <FreeModal today={today} free={wk.free} min={settings.minTarget} label={dShort} onClose={() => setEditFree(false)} onSave={setFree} />}
       <Modal visible={showSched} animationType="slide" onRequestClose={() => setShowSched(false)}>
         <SafeAreaView style={s.screen}>
           {(() => {
@@ -450,5 +466,42 @@ export function Week({ settings }: { settings: Settings }) {
         </SafeAreaView>
       </Modal>
     </ScrollView>
+  );
+}
+
+/* Scelta del pasto libero: un giorno da oggi a domenica e le kcal dell'intera giornata. */
+function FreeModal({ today, free, min, label, onClose, onSave }: { today: string; free: FreeMeal | null; min: number; label: (d: string) => string; onClose: () => void; onSave: (f: FreeMeal | null) => void }) {
+  const { c, s } = useTheme();
+  const week = monday(today), days = Array.from({ length: 7 }, (_, i) => addDays(week, i)).filter(d => d >= today);
+  const [date, setDate] = useState(free?.date ?? days[Math.max(0, days.length - 2)]); // di solito è il sabato
+  const [k, setK] = useState(String(free?.kcal ?? FREE_KCAL));
+  const save = () => {
+    const kcal = parseKcal(k);
+    if (kcal < min || kcal > FREE_MAX) { Alert.alert("Kcal non valide", `Scrivi le kcal di tutta la giornata, tra ${min} e ${FREE_MAX}.`); return; }
+    onSave({ week, date, kcal });
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: "#0008", justifyContent: "center", padding: 24 }}>
+        <View style={[s.card, { marginBottom: 0 }]}>
+          <Text style={s.h2}>Pasto libero</Text>
+          <Text style={[s.sub, { marginTop: 4, marginBottom: 10 }]}>Vale solo per questa settimana. Il target di Oggi non cambia.</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            {days.map(d => (
+              <Pressable key={d} onPress={() => setDate(d)} style={{ paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1.5, borderColor: d === date ? c.accent : c.line, backgroundColor: d === date ? c.accentSoft : c.card }}>
+                <Text style={[s.t, d === date && { color: c.accent, fontWeight: "700" }]}>{d === today ? "Oggi" : label(d)}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={s.label}>Kcal previste per tutta la giornata</Text>
+          <TextInput style={s.input} value={k} onChangeText={setK} keyboardType="number-pad" selectTextOnFocus placeholder={String(FREE_KCAL)} placeholderTextColor={c.sub} />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Pressable style={[s.btn2, { flex: 1 }]} onPress={onClose}><Text style={s.btn2Text}>Annulla</Text></Pressable>
+            <Pressable style={[s.btn, { flex: 1 }]} onPress={save}><Text style={s.btnText}>Salva</Text></Pressable>
+          </View>
+          {free && <Pressable style={s.btn2} onPress={() => onSave(null)}><Text style={[s.btn2Text, { color: c.warn }]}>Togli il pasto libero</Text></Pressable>}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

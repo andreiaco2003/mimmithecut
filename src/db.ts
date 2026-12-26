@@ -101,7 +101,7 @@ export async function dayTotalsRange(from: string, to: string) {
 function cleanSettings(s: Settings): Settings {
   const o: any = { ...s }, def: any = DEFAULTS;
   for (const k of Object.keys(def)) if (typeof def[k] === "number" && !Number.isFinite(o[k])) o[k] = def[k];
-  for (const k of ["adaptFrom", "recoveryEnd"]) if (o[k] !== "" && !isYmd(o[k])) o[k] = def[k];
+  for (const k of ["adaptFrom", "recoveryEnd", "sheetRow0Date"]) if (o[k] !== "" && !isYmd(o[k])) o[k] = def[k];
   const plan = (Array.isArray(o.plan) ? o.plan : []).filter((x: any) => x && isYmd(x.from) && Number.isFinite(x.real) && x.real > 0);
   o.plan = plan.length ? plan : def.plan;
   return o;
@@ -173,7 +173,7 @@ export async function exportAll(): Promise<string> {
   const foods = await listFoods();
   const entries = (await d.getAllAsync("SELECT * FROM entries ORDER BY date, rowid")).map(rowEntry);
   const { sheetUrl, sheetToken, ...settings } = await getSettings();
-  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel"), draft: await kvGet("workout_draft") });
+  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel"), draft: await kvGet("workout_draft"), freeMeal: await kvGet("free_meal") });
 }
 export async function importAll(json: string): Promise<{ foods: number; entries: number; templates: number }> {
   let o: any;
@@ -192,6 +192,8 @@ export async function importAll(json: string): Promise<{ foods: number; entries:
   if (o.suppDays && typeof o.suppDays === "object") for (const day of Object.keys(o.suppDays)) { const cur = await takenOn(day); await setTaken(day, Array.from(new Set([...cur, ...o.suppDays[day]]))); }
   if (Array.isArray(o.workouts)) for (const w of o.workouts) await saveWorkout({ id: w.id, date: w.date, kind: w.kind, note: w.note || "", sets: w.sets || [], skipped: w.skipped || [] });
   if (typeof o.planSel === "string") await kvSet("plan_sel", o.planSel); // scheda di allenamento scelta
+  const wkOf = (v: unknown): string => { try { return JSON.parse(String(v || "null"))?.week || ""; } catch { return ""; } };
+  if (wkOf(o.freeMeal) && wkOf(o.freeMeal) >= wkOf(await kvGet("free_meal"))) await kvSet("free_meal", o.freeMeal); // pasto libero: uno di una settimana vecchia non cancella quello attuale
   if (typeof o.draft === "string" && o.draft && !(await kvGet("workout_draft"))) await kvSet("workout_draft", o.draft); // seduta in corso, se qui non ce n'è un'altra
   if (Array.isArray(o.templates) && o.templates.length) {
     const have = await getTemplates(); const ids = new Set(have.map(x => x.id));

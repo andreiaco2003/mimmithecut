@@ -1,4 +1,5 @@
-import { addDays } from "./util";
+import { LOC } from "./lang";
+import { addDays, parse } from "./util";
 
 /* Previsioni del traguardo. 1 kg di peso ≈ 7.700 kcal → 1 kg/settimana = 1.100 kcal/giorno di deficit.
    Il ritmo reale di solito rallenta man mano che si diventa più magri: sono indicazioni, non promesse. */
@@ -25,7 +26,7 @@ const dateAt = (today: string, trend: number, goal: number, rate: number) => {
   return { date: addDays(today, Math.round(w * 7)), weeks: w };
 };
 
-export function outlook(o: { today: string; trendKg: number; slopeW: number | null; tdee: number; kAvg: number | null; goal: number; rateMin: number; rateMax: number; minKcal: number; sinceKcal?: number | null; planTarget?: (d: string) => number }): Outlook {
+export function outlook(o: { today: string; trendKg: number; slopeW: number | null; tdee: number; kAvg: number | null; goal: number; rateMin: number; rateMax: number; minKcal: number; /** primo giorno della media `sinceKcal` */ since: string; sinceKcal?: number | null; planTarget?: (d: string) => number }): Outlook {
   const { today, trendKg, tdee, goal, minKcal } = o;
   const measured = o.slopeW != null ? -o.slopeW : null;
   const expected = o.kAvg != null ? rateFromKcal(tdee, o.kAvg) : null;
@@ -49,7 +50,7 @@ export function outlook(o: { today: string; trendKg: number; slopeW: number | nu
   }
   if (o.sinceKcal != null && o.sinceKcal > 0) {
     const r = rateFromKcal(tdee, o.sinceKcal), d = dateAt(today, trendKg, goal, r);
-    rows.push({ label: "Come dal 2 novembre", rate: r, kcal: o.sinceKcal, date: d.date, weeks: d.weeks, ok: o.sinceKcal >= minKcal, note: "kcal reali medie" });
+    rows.push({ label: `Come dal ${parse(o.since).toLocaleDateString(LOC(), { day: "numeric", month: "long" })}`, rate: r, kcal: o.sinceKcal, date: d.date, weeks: d.weeks, ok: o.sinceKcal >= minKcal, note: "kcal reali medie" });
   }
   if (measured != null && measured >= 0.05) rows.push(mk("Ritmo attuale", measured, "misurato sulle pesate"));
   rows.push(mk("Tranquillo", 0.3), mk("In linea", o.rateMin), mk("Ideale", mid), mk("Veloce", o.rateMax));

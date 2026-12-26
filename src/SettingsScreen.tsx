@@ -6,7 +6,8 @@ import { File, Paths } from "expo-file-system";
 import { exportAll, getApiKey, getTemplates, importAll, kvGet, kvSet, saveFood, saveTemplates, foodFromItems, setApiKey, getSupps, saveSupps, Supp, dayMacros } from "./db";
 import { connectHealth, healthAvailable, readRange } from "./health";
 import { Settings, Template } from "./types";
-import { addDays, fmt, isYmd, num, ymd, dayDiff } from "./util";
+import { addDays, fmt, isYmd, num, parse, ymd, dayDiff } from "./util";
+import { LOC } from "./lang";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
 import { FoodsModal } from "./Foods";
@@ -261,7 +262,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         <Text style={[s.sub, { marginTop: 8 }]}>Oppure, senza script, copia a mano:</Text>
         <Pressable style={s.btn2} onPress={() => doSheet("macro")}><Text style={s.btn2Text}>Copia kcal e macro (colonne F-I)</Text></Pressable>
         <Pressable style={s.btn2} onPress={() => doSheet("peso")}><Text style={s.btn2Text}>Copia i pesi (colonna D)</Text></Pressable>
-        <Text style={[s.sub, { marginTop: 8 }]}>Le date partono dall'ultimo giorno già copiato. Il foglio parte dal 2 novembre nella riga 2: l'app ti dice in quale cella incollare. Non tocco le colonne con le formule.</Text>
+        <Text style={[s.sub, { marginTop: 8 }]}>Le date partono dall'ultimo giorno già copiato. Il foglio parte dal {parse(SHEET0).toLocaleDateString(LOC(), { day: "numeric", month: "long" })} nella riga 2: l'app ti dice in quale cella incollare. Non tocco le colonne con le formule.</Text>
       </Acc>
 
       <Acc title="Salute e Apple Watch">
