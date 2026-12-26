@@ -122,7 +122,7 @@ export function AddFlow({ meal, date, onClose, onDone }: { meal: string; date: s
     if (how !== "save") { const qn = qtyNum(qtyNew); if (!(qn > 0)) { setErr(true); setMsg("Scrivi quanto ne mangi."); return; } }
     setMsg(null);
     if (how === "once") {
-      const qn = num(qtyNew), r = qn / base;
+      const qn = qtyNum(qtyNew), r = qn / base;
       await addEntry({ id: uid(), date, meal, foodId: null, name: f.name, qty: qn, unit: f.unit, kcal: f.kcal * r, p: f.p * r, c: f.c * r, f: f.f * r, type: f.kind, est: f.estimated, salt: f.salt != null ? f.salt * r : null });
       onDone(); onClose(); return;
     }
