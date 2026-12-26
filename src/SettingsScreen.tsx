@@ -9,8 +9,9 @@ import { Settings, Template } from "./types";
 import { addDays, fmt, isYmd, num, ymd, dayDiff } from "./util";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
+import { FoodsModal } from "./Foods";
+import { EXPIRY_DAYS, Expiry, expiryText, loadExpiry, markInstalled } from "./expiry";
 
-export const EXPIRY_DAYS = 7;
 
 export function SettingsScreen({ settings, onChange, onImported }: { settings: Settings; onChange: (s: Settings) => Promise<void>; onImported: () => void }) {
   const { c, s, dark, th } = useTheme();
@@ -44,9 +45,10 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const [tpls, setTpls] = useState<Template[]>([]);
   const [supps, setSupps] = useState<Supp[]>([]);
   const [newSupp, setNewSupp] = useState("");
-  const [signed, setSigned] = useState<string | null>(null);
+  const [expiry, setExpiry] = useState<Expiry | null>(null);
+  const [foodsOpen, setFoodsOpen] = useState(false);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
-  useEffect(() => { getApiKey().then(k => setHasKey(!!k)); getTemplates().then(setTpls); getSupps().then(setSupps); kvGet("signed_at").then(setSigned); kvGet("last_backup").then(setLastBackup); }, []);
+  useEffect(() => { getApiKey().then(k => setHasKey(!!k)); getTemplates().then(setTpls); getSupps().then(setSupps); loadExpiry().then(setExpiry); kvGet("last_backup").then(setLastBackup); }, []);
 
   const save = async () => {
     const hc = Math.round(num(ht)), ag = Math.round(num(age));
@@ -57,7 +59,6 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
     await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: end, adaptFrom: from, showScore: sc, heightCm: hc, age: ag });
     setMsg("Salvato.");
   };
-  const daysLeft = signed ? EXPIRY_DAYS - dayDiff(ymd(new Date()), signed) : null;
 
   const doBackup = async (how: "share" | "copy") => {
     try {
@@ -195,8 +196,19 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       </Acc>
 
       <Acc title="Scadenza app e backup">
-        <Text style={s.sub}>Con l'account Apple gratuito l'app smette di aprirsi dopo {EXPIRY_DAYS} giorni dall'installazione: va reinstallata dal Mac (i dati restano). {daysLeft != null ? (daysLeft > 0 ? `Installata il ${signed}: scade tra circa ${daysLeft} giorni.` : "È probabile che sia già scaduta o stia per scadere: reinstalla.") : ""}</Text>
-        <Pressable style={s.btn2} onPress={async () => { await kvSet("signed_at", ymd(new Date())); setSigned(ymd(new Date())); setMsg("Ok, riparte il conto dei " + EXPIRY_DAYS + " giorni da oggi."); }}><Text style={s.btn2Text}>Ho appena reinstallato l'app</Text></Pressable>
+        {!expiry && <Text style={s.sub}>Nel browser l'app non scade. Su iPhone, con l'account Apple gratuito, va reinstallata dal Mac ogni {EXPIRY_DAYS} giorni.</Text>}
+        {expiry?.real && (
+          <>
+            <Text style={s.t}>La firma scade {expiryText(expiry)}.</Text>
+            <Text style={s.sub}>Dopo, l'app non si apre finché non la reinstalli dal Mac (i dati restano). Se reinstalli e la data non cambia, Xcode ha riusato la firma di prima.</Text>
+          </>
+        )}
+        {expiry && !expiry.real && (
+          <>
+            <Text style={s.sub}>Non riesco a leggere la scadenza della firma. Contando {EXPIRY_DAYS} giorni dall'installazione, scade circa {expiryText(expiry)}: poi va reinstallata dal Mac (i dati restano).</Text>
+            <Pressable style={s.btn2} onPress={async () => { await markInstalled(); setExpiry(await loadExpiry()); setMsg("Ok, riparte il conto dei " + EXPIRY_DAYS + " giorni da oggi."); }}><Text style={s.btn2Text}>Ho appena reinstallato l'app</Text></Pressable>
+          </>
+        )}
         <Text style={[s.sub, { marginTop: 12 }]}>Ultimo backup: {lastBackup || "mai"}. Salva il backup fuori dal telefono ogni tanto, e sempre prima di reinstallare.</Text>
         <Pressable style={s.btn} onPress={() => doBackup("share")}><Text style={s.btnText}>Esporta backup</Text></Pressable>
         <View style={{ flexDirection: "row", gap: 8 }}>
@@ -204,6 +216,12 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
           <Pressable style={[s.btn2, { flex: 1 }]} onPress={doRestore}><Text style={s.btn2Text}>Ripristina dagli appunti</Text></Pressable>
         </View>
         <Pressable style={s.btn2} onPress={doRestoreFile}><Text style={s.btn2Text}>Ripristina da file</Text></Pressable>
+      </Acc>
+
+      <Acc title="Alimenti">
+        <Text style={s.sub}>Correggi, elimina o unisci gli alimenti salvati. Le voci già nel diario non cambiano.</Text>
+        <Pressable style={s.btn} onPress={() => setFoodsOpen(true)}><Text style={s.btnText}>Gestisci gli alimenti</Text></Pressable>
+        {foodsOpen && <FoodsModal onClose={() => setFoodsOpen(false)} />}
       </Acc>
 
       <Acc title={`Pasti tipo (${tpls.length})`}>

@@ -10,9 +10,10 @@ import { lookupOFF } from "./off";
 import { analyze, analyzePlate } from "./ai";
 import { fmt, num, uid, qtyNum, qtyText } from "./util";
 import { FracPicker } from "./ui";
+import { FoodEdit } from "./Foods";
 import { useTheme } from "./theme";
 
-type Mode = "search" | "scan" | "qty" | "unknown" | "new" | "busy";
+type Mode = "search" | "scan" | "qty" | "unknown" | "new" | "busy" | "edit";
 interface Draft { category: string; name: string; unit: "g" | "porzione"; base: string; kcal: string; p: string; c: string; f: string; kind: Kind; barcode: string; note: string | null; estimated: boolean; salt: string }
 const emptyDraft = (barcode = ""): Draft => ({ category: "Altro", name: "", unit: "g", base: "100", kcal: "", p: "", c: "", f: "", kind: "food", barcode, note: null, estimated: false, salt: "" });
 
@@ -41,7 +42,8 @@ export function AddFlow({ meal, date, onClose, onDone }: { meal: string; date: s
   const [usage, setUsage] = useState<Usage | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
 
-  useEffect(() => { (async () => { const f = await listFoods(); setFoods(f.filter(x => x.kind === "food")); setUsage(await loadUsage(f)); setTemplates(await getTemplates()); })(); }, []);
+  const loadAll = async () => { const f = await listFoods(); setFoods(f.filter(x => x.kind === "food")); setUsage(await loadUsage(f)); setTemplates(await getTemplates()); };
+  useEffect(() => { loadAll(); }, []);
   const mealLabel = MEALS.find(m => m[0] === meal)![1];
   const term = q.trim().toLowerCase();
   const sections = useMemo(() => {
@@ -135,7 +137,7 @@ export function AddFlow({ meal, date, onClose, onDone }: { meal: string; date: s
     <Modal animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={s.screen}>
         <View style={[s.row, { paddingHorizontal: 16 }]}>
-          <Text style={s.h1}>{mode === "new" ? "Nuovo alimento" : "Aggiungi a " + mealLabel}</Text>
+          <Text style={s.h1}>{mode === "new" ? "Nuovo alimento" : mode === "edit" ? "Modifica alimento" : "Aggiungi a " + mealLabel}</Text>
           <Pressable onPress={onClose} accessibilityLabel="Chiudi"><Text style={[s.h1, { color: c.accent }]}>×</Text></Pressable>
         </View>
 
@@ -209,9 +211,12 @@ export function AddFlow({ meal, date, onClose, onDone }: { meal: string; date: s
               </View>
             )}
             <Btn s={s} primary label="Aggiungi" onPress={() => qtyNum(qty) > 0 && log(food, qtyNum(qty))} />
+            <Btn s={s} label="Modifica alimento" onPress={() => setMode("edit")} />
             <Btn s={s} label="Indietro" onPress={() => setMode("search")} />
           </ScrollView>
         )}
+
+        {mode === "edit" && food && <FoodEdit food={food} foods={foods} onBack={() => setMode("qty")} onDone={f => { loadAll(); if (f) pick(f); else setMode("search"); }} />}
 
         {mode === "unknown" && (
           <ScrollView contentContainerStyle={s.pad}>

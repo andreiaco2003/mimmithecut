@@ -2,6 +2,7 @@ import * as SQLite from "expo-sqlite";
 import * as SecureStore from "expo-secure-store";
 import { Body, Entry, Food, Settings, Template, Workout } from "./types";
 import { DEFAULTS } from "./defaults";
+import { mergedFood } from "./duplicates";
 import { isYmd, uid } from "./util";
 
 let _db: SQLite.SQLiteDatabase | null = null;
@@ -52,6 +53,20 @@ export async function saveFood(x: Food) {
     "INSERT OR REPLACE INTO foods(id,name,unit,base,kcal,p,c,f,kind,barcode,estimated,category,pinned,uses,salt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     x.id, x.name, x.unit, x.base, x.kcal, x.p, x.c, x.f, x.kind, x.barcode ?? null, x.estimated ? 1 : 0, x.category, x.pinned ? 1 : 0, JSON.stringify(x.uses || {}), x.salt ?? null);
 }
+/* Le voci del diario sono copie complete: restano anche senza il loro alimento. */
+export async function deleteFood(id: string) { await (await db()).runAsync("DELETE FROM foods WHERE id = ?", id); }
+/* Unisce due alimenti: `drop` sparisce, le sue voci e i pasti tipo passano a `keep` con i valori già registrati. */
+export async function mergeFoods(keep: Food, drop: Food): Promise<Food> {
+  const d = await db(), f = mergedFood(keep, drop);
+  await d.withTransactionAsync(async () => {
+    await d.runAsync("UPDATE entries SET foodId = ? WHERE foodId = ?", keep.id, drop.id);
+    const tp = await getTemplates();
+    if (tp.some(t => t.items.some(i => i.foodId === drop.id))) await saveTemplates(tp.map(t => ({ ...t, items: t.items.map(i => (i.foodId === drop.id ? { ...i, foodId: keep.id } : i)) })));
+    await saveFood(f);
+    await d.runAsync("DELETE FROM foods WHERE id = ?", drop.id);
+  });
+  return f;
+}
 /* Trasforma le voci di un pasto (o di un pasto tipo) in un solo alimento: 1 porzione = tutto il pasto, una parte si registra con una frazione (es. 3/8). */
 export function foodFromItems(name: string, items: { kcal: number; p: number; c: number; f: number; salt?: number | null; est?: boolean }[], id?: string): Food {
   const sum = (k: "kcal" | "p" | "c" | "f") => Math.round(items.reduce((a, x) => a + x[k], 0) * 10) / 10;
@@ -63,8 +78,8 @@ export async function usageStats() {
   const d = await db();
   const perMeal = await d.getAllAsync<{ foodId: string; meal: string; n: number }>(
     "SELECT foodId, meal, COUNT(*) n FROM entries WHERE foodId IS NOT NULL GROUP BY foodId, meal");
-  const last = await d.getAllAsync<{ foodId: string; qty: number; r: number }>(
-    "SELECT foodId, qty, rowid r FROM entries WHERE foodId IS NOT NULL AND rowid IN (SELECT MAX(rowid) FROM entries WHERE foodId IS NOT NULL GROUP BY foodId)");
+  const last = await d.getAllAsync<{ foodId: string; qty: number; unit: string; r: number }>(
+    "SELECT foodId, qty, unit, rowid r FROM entries WHERE foodId IS NOT NULL AND rowid IN (SELECT MAX(rowid) FROM entries WHERE foodId IS NOT NULL GROUP BY foodId)");
   return { perMeal, last };
 }
 
@@ -155,7 +170,7 @@ export async function exportAll(): Promise<string> {
   const foods = await listFoods();
   const entries = (await d.getAllAsync("SELECT * FROM entries ORDER BY date, rowid")).map(rowEntry);
   const { sheetUrl, sheetToken, ...settings } = await getSettings();
-  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel") });
+  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel"), draft: await kvGet("workout_draft") });
 }
 export async function importAll(json: string): Promise<{ foods: number; entries: number; templates: number }> {
   let o: any;
@@ -174,6 +189,7 @@ export async function importAll(json: string): Promise<{ foods: number; entries:
   if (o.suppDays && typeof o.suppDays === "object") for (const day of Object.keys(o.suppDays)) { const cur = await takenOn(day); await setTaken(day, Array.from(new Set([...cur, ...o.suppDays[day]]))); }
   if (Array.isArray(o.workouts)) for (const w of o.workouts) await saveWorkout({ id: w.id, date: w.date, kind: w.kind, note: w.note || "", sets: w.sets || [], skipped: w.skipped || [] });
   if (typeof o.planSel === "string") await kvSet("plan_sel", o.planSel); // scheda di allenamento scelta
+  if (typeof o.draft === "string" && o.draft && !(await kvGet("workout_draft"))) await kvSet("workout_draft", o.draft); // seduta in corso, se qui non ce n'è un'altra
   if (Array.isArray(o.templates) && o.templates.length) {
     const have = await getTemplates(); const ids = new Set(have.map(x => x.id));
     await saveTemplates([...have, ...o.templates.filter((x: Template) => !ids.has(x.id))]);

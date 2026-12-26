@@ -14,7 +14,9 @@ export async function loadUsage(foods: Food[]): Promise<Usage> {
     }
   }
   const lastQty: Record<string, number> = {};
-  for (const l of last) lastQty[l.foodId] = l.qty;
+  const unit: Record<string, string> = {};
+  for (const f of foods) unit[f.id] = f.unit;
+  for (const l of last) if (l.unit === unit[l.foodId]) lastQty[l.foodId] = l.qty; // con un'altra unità (alimento modificato o unito) la quantità non vale
   const recent = [...last].sort((a, b) => b.r - a.r).map(l => l.foodId);
   return { score, lastQty, recent };
 }

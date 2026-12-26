@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LOC } from "./lang";
 import { AppState, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Alert, Text, TextInput } from "./i18n";
 import { deleteWorkout, listWorkouts, saveWorkout } from "./db";
+import { clearDraft, Draft, DraftRow as Row, draftSets, loadDraft, saveDraft } from "./draft";
 import { Chart } from "./Chart";
 import { Acc, PromptModal } from "./ui";
 import { Calendar } from "./Calendar";
@@ -13,7 +14,6 @@ import { Workout, WKind } from "./types";
 import { addDays, fmt, num, parse, uid, ymd } from "./util";
 import { useTheme } from "./theme";
 
-interface Row { kg: string; reps: string; done: boolean }
 interface ExState { ex: Ex; base: Ex; rows: Row[]; hint: string; last: string }
 const skipOf = (w: Workout) => w.skipped.filter(n => !!exByName(n));
 const dLabel = (d: string) => parse(d).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
@@ -41,11 +41,15 @@ function SetRow({ i, r, onChange, onDone }: { i: number; r: Row; onChange: (r: R
   );
 }
 
-function Logger({ kind, ws: wsAll, date0, edit, onClose, onSaved }: { kind: SessionKey; ws: Workout[]; date0: string; edit?: Workout | null; onClose: () => void; onSaved: () => void }) {
+function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kind: SessionKey; ws: Workout[]; date0: string; edit?: Workout | null; draft?: Draft | null; onClose: () => void; onSaved: () => void }) {
   const { c, s } = useTheme();
   const ws = edit ? wsAll.filter(w => w.id !== edit.id) : wsAll; // modificando una seduta, lo storico non conta la seduta stessa
-  const [date, setDate] = useState(date0);
+  const [date, setDate] = useState(draft?.date ?? date0);
   const [exs, setExs] = useState<ExState[]>(() => {
+    if (draft) {
+      const plan = sessionEx(kind), find = (n: string) => plan.find(e => e.name === n) || exByName(n) || altEx(plan[0], n);
+      return draft.exs.map(x => { const b = find(x.base); return { ...mk(x.name === x.base ? b : altEx(b, x.name), b, ws), rows: x.rows }; });
+    }
     const base = sessionEx(kind).map(ex => mk(ex, ex, ws));
     if (!edit) return base;
     // Riapre una seduta già salvata: le serie fatte tornano spuntate, gli altri esercizi restano da fare.
@@ -59,14 +63,21 @@ function Logger({ kind, ws: wsAll, date0, edit, onClose, onSaved }: { kind: Sess
     return out;
   });
   const [swap, setSwap] = useState<number | null>(null);
-  const [note, setNote] = useState(edit?.note ?? "");
+  const [note, setNote] = useState(draft?.note ?? edit?.note ?? "");
   // Il recupero si basa sull'ora di fine, non su un conto alla rovescia: continua anche se esci dall'app e torna giusto.
-  const [restEnd, setRestEnd] = useState<number | null>(null);
+  const [restEnd, setRestEnd] = useState<number | null>(draft?.restEnd && draft.restEnd > Date.now() ? draft.restEnd : null);
   const [, tick] = useState(0);
   const rest = restEnd == null ? null : Math.max(0, Math.ceil((restEnd - Date.now()) / 1000));
   const [adding, setAdding] = useState(false);
   const [cal, setCal] = useState(false);
   const [fin, setFin] = useState<null | { n: number; vol: number; prs: ReturnType<typeof newPRs>; week: number }>(null);
+  const id = useRef(draft?.id ?? edit?.id ?? uid()).current;
+  const start = useRef({ exs, date, note }).current; // finché non cambia nulla non c'è una bozza da salvare
+  const saved = useRef(false);
+  useEffect(() => {
+    if (saved.current || (!draft && exs === start.exs && date === start.date && note === start.note)) return;
+    saveDraft({ id, edit: !!edit, kind, date, note, restEnd, exs: exs.map(x => ({ name: x.ex.name, base: x.base.name, rows: x.rows })) }).catch(() => {});
+  }, [exs, date, note, restEnd]);
   useEffect(() => {
     if (restEnd == null) return;
     const check = () => { if (Date.now() >= restEnd) { setRestEnd(null); try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); } catch {} } else tick(x => x + 1); };
@@ -90,11 +101,14 @@ function Logger({ kind, ws: wsAll, date0, edit, onClose, onSaved }: { kind: Sess
   const vol = exs.reduce((a, x) => a + x.rows.filter(r => r.done).reduce((b, r) => b + num(r.kg) * num(r.reps), 0), 0);
 
   const save = async () => {
+    if (saved.current) return; // doppio tocco
     const sets = exs.flatMap(x => x.rows.filter(r => r.done && num(r.reps) > 0).map(r => ({ ex: x.ex.name, kg: num(r.kg), reps: num(r.reps) })));
     if (!sets.length) { Alert.alert("Nessuna serie", "Segna con la spunta almeno una serie fatta."); return; }
     const skipped = exs.filter(x => !sets.some(y => y.ex === x.ex.name)).map(x => x.ex.name);
     const prs = newPRs(ws, sets), week = weekLifts(ws, date) + 1;
-    await saveWorkout({ id: edit ? edit.id : uid(), date, kind, note: note.trim(), sets, skipped });
+    saved.current = true;
+    try { await saveWorkout({ id, date, kind, note: note.trim(), sets, skipped }); } catch (e: any) { saved.current = false; Alert.alert("Seduta non salvata", String(e?.message || e)); return; }
+    await clearDraft().catch(() => {});
     setFin({ n: sets.length, vol: sets.reduce((a, x) => a + x.kg * x.reps, 0), prs, week });
   };
   const used = (n: string) => exs.some(x => x.ex.name === n);
@@ -107,7 +121,7 @@ function Logger({ kind, ws: wsAll, date0, edit, onClose, onSaved }: { kind: Sess
       <SafeAreaView style={s.screen}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={[s.row, { paddingHorizontal: 16, paddingTop: 8 }]}>
-            <Pressable onPress={() => Alert.alert("Uscire?", "Le serie non salvate vanno perse.", [{ text: "Resta", style: "cancel" }, { text: "Esci", style: "destructive", onPress: onClose }])} hitSlop={10}><Text style={[s.t, { color: c.accent, fontWeight: "700" }]}>Chiudi</Text></Pressable>
+            <Pressable onPress={onClose} hitSlop={10}><Text style={[s.t, { color: c.accent, fontWeight: "700" }]}>Chiudi</Text></Pressable>
             <Text style={[s.h2, { textAlign: "center" }]} numberOfLines={1}>{KIND_LABEL[kind]}</Text>
             <Pressable onPress={save} hitSlop={10}><Text style={[s.t, { color: c.accent, fontWeight: "800" }]}>Salva</Text></Pressable>
           </View>
@@ -209,11 +223,13 @@ export function Train() {
   const [ready, setReady] = useState(false);
   const [log, setLog] = useState<SessionKey | null>(null);
   const [editW, setEditW] = useState<Workout | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [resume, setResume] = useState<Draft | null>(null);
   const [pid, setPid] = useState<PlanId>(getPlanId());
   const [pick, setPick] = useState(false);
   const [open, setOpen] = useState<Workout | null>(null);
   const [other, setOther] = useState(false);
-  const reload = useCallback(async () => { await loadPlan(); setPid(getPlanId()); setWs(await listWorkouts()); setReady(true); }, []);
+  const reload = useCallback(async () => { await loadPlan(); setPid(getPlanId()); const w = await listWorkouts(); setWs(w); setDraft(await loadDraft(w)); setReady(true); }, []);
   useEffect(() => { reload(); }, [reload]);
   if (!ready) return <View style={s.screen} />;
 
@@ -231,6 +247,15 @@ export function Train() {
   const neverDone = planExercises().filter(e => !history(ws, e.name).length);
   const xl = wk.map((x, i) => ({ i, text: parse(x.from).toLocaleDateString(LOC(), { day: "numeric", month: "numeric" }) }));
 
+  const close = () => { setLog(null); setEditW(null); setResume(null); reload(); };
+  const doResume = (d: Draft) => { setEditW(d.edit ? ws.find(w => w.id === d.id) || null : null); setResume(d); setLog(d.kind); };
+  /* Una bozza alla volta: aprirne un'altra la sovrascriverebbe. */
+  const begin = (kind: SessionKey, w: Workout | null = null) => {
+    if (draft) { Alert.alert("Hai una seduta non finita", "Riprendila e salvala, oppure scartala prima di aprirne un'altra.", [{ text: "Annulla", style: "cancel" }, { text: "Riprendi", onPress: () => doResume(draft) }]); return; }
+    setEditW(w); setLog(kind);
+  };
+  const discard = () => Alert.alert("Scartare la bozza?", "Le serie segnate e non salvate vanno perse.", [{ text: "Annulla", style: "cancel" }, { text: "Scarta", style: "destructive", onPress: async () => { await clearDraft(); setDraft(null); } }]);
+
   const removeW = (w: Workout) => Alert.alert("Eliminare la seduta?", `${KIND_LABEL[w.kind]} · ${dLabel(w.date)}`, [{ text: "Annulla", style: "cancel" }, { text: "Elimina", style: "destructive", onPress: async () => { await deleteWorkout(w.id); setOpen(null); reload(); } }]);
   const saveOther = async (txt: string) => {
     const kind: WKind = /cors|run/i.test(txt) ? "Corsa" : "Altro";
@@ -242,6 +267,17 @@ export function Train() {
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={[s.h1, { marginBottom: 10 }]}>Allenamenti</Text>
 
+      {draft && !log && (
+        <View style={[s.card, { borderColor: c.accent, borderWidth: 1 }]}>
+          <Text style={s.h2}>{draft.edit ? "Modifica non finita" : "Seduta non finita"}</Text>
+          <Text style={s.sub}>{KIND_LABEL[draft.kind]} · {dLabel(draft.date)} · {draftSets(draft)} serie fatte</Text>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Pressable style={[s.btn2, { flex: 1 }]} onPress={discard}><Text style={[s.btn2Text, { color: c.warn }]}>Scarta</Text></Pressable>
+            <Pressable style={[s.btn, { flex: 1 }]} onPress={() => doResume(draft)}><Text style={s.btnText}>Riprendi</Text></Pressable>
+          </View>
+        </View>
+      )}
+
       <Pressable style={s.card} onPress={() => setPick(true)}>
         <View style={s.row}><View style={{ flex: 1 }}><Text style={s.sub}>PIANO ATTIVO</Text><Text style={s.h2}>{pd.name}</Text></View><Text style={[s.t, { color: c.accent, fontWeight: "700" }]}>Cambia</Text></View>
       </Pressable>
@@ -250,9 +286,9 @@ export function Train() {
         <Text style={s.heroSub}>QUESTA SETTIMANA</Text>
         <Text style={s.heroBig}>{thisWeek.lifts}<Text style={{ fontSize: 22 }}> / {targetWeek()} sedute</Text></Text>
         <Text style={[s.heroSub, { marginTop: 4 }]}>{lastLift ? `Ultima: ${KIND_LABEL[lastLift.kind]}, ${since === 0 ? "oggi" : since === 1 ? "ieri" : since + " giorni fa"}` : "Nessuna seduta registrata"}{thisWeek.other ? ` · più ${thisWeek.other} altra attività` : ""} · media {fmt(avgSess, 1)} a settimana</Text>
-        <Pressable style={[s.btn, { backgroundColor: "#fff" }]} onPress={() => setLog(next)}><Text style={[s.btnText, { color: c.hero }]}>Inizia {KIND_LABEL[next]}</Text></Pressable>
+        <Pressable style={[s.btn, { backgroundColor: "#fff" }]} onPress={() => begin(next)}><Text style={[s.btnText, { color: c.hero }]}>Inizia {KIND_LABEL[next]}</Text></Pressable>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => setLog(alt)}><Text style={[s.btn2Text, { color: "#fff" }]}>Fai {KIND_LABEL[alt]} invece</Text></Pressable>
+          <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => begin(alt)}><Text style={[s.btn2Text, { color: "#fff" }]}>Fai {KIND_LABEL[alt]} invece</Text></Pressable>
           <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => setOther(true)}><Text style={[s.btn2Text, { color: "#fff" }]}>Corsa / altro</Text></Pressable>
         </View>
       </View>
@@ -333,7 +369,7 @@ export function Train() {
           </View>
         </View>
       </Modal>
-      {log && <Logger key={editW ? editW.id : "new"} kind={log} ws={ws} date0={editW ? editW.date : today} edit={editW} onClose={() => { setLog(null); setEditW(null); }} onSaved={() => { setLog(null); setEditW(null); reload(); }} />}
+      {log && <Logger key={editW ? editW.id : "new"} kind={log} ws={ws} date0={editW ? editW.date : today} edit={editW} draft={resume} onClose={close} onSaved={close} />}
       <Modal visible={!!open} animationType="slide" transparent onRequestClose={() => setOpen(null)}>
         <View style={{ flex: 1, backgroundColor: "#0008", justifyContent: "flex-end" }}>
           {open && (
@@ -347,7 +383,7 @@ export function Train() {
                 })}
                 {skipOf(open).length > 0 && <Text style={[s.sub, { color: c.warn }]}>Non fatti / non annotati: {skipOf(open).join(", ")}</Text>}
               </ScrollView>
-              {isLift(open) && open.kind !== "Corsa" && open.kind !== "Altro" && <Pressable style={s.btn} onPress={() => { const w = open; setOpen(null); setEditW(w); setLog(w.kind as SessionKey); }}><Text style={s.btnText}>Modifica seduta</Text></Pressable>}
+              {isLift(open) && open.kind !== "Corsa" && open.kind !== "Altro" && <Pressable style={s.btn} onPress={() => { const w = open; setOpen(null); begin(w.kind as SessionKey, w); }}><Text style={s.btnText}>Modifica seduta</Text></Pressable>}
               <Pressable style={s.btn2} onPress={() => removeW(open)}><Text style={[s.btn2Text, { color: c.warn }]}>Elimina seduta</Text></Pressable>
             </View>
           )}

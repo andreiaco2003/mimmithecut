@@ -4,7 +4,7 @@ import { Animated, AppState, Dimensions, Easing, PanResponder, Pressable, SafeAr
 import { Alert, Text } from "./src/i18n";
 import { StatusBar } from "expo-status-bar";
 import { AddFlow } from "./src/AddFlow";
-import { addEntry, dayEntries, deleteEntry, getSettings, getTemplates, kvGet, kvSet, saveTemplates, setSettings, updateEntry, getSupps, takenOn, setTaken, Supp, saltAdded, setSaltAdded } from "./src/db";
+import { addEntry, dayEntries, deleteEntry, getSettings, getTemplates, kvGet, kvSet, saveTemplates, setSettings, updateEntry, getSupps, takenOn, setTaken, Supp, saltAdded, setSaltAdded, listWorkouts } from "./src/db";
 import { SALT_LIMIT, saltFoods } from "./src/salt";
 import { adaptSchedule, dayTarget, totals } from "./src/plan";
 import { useAdaptation } from "./src/adapt";
@@ -13,7 +13,10 @@ import { DEFAULTS } from "./src/defaults";
 import { Entry, MEALS, Settings } from "./src/types";
 import { addDays, fmt, parse, uid, ymd, dayDiff } from "./src/util";
 import { EditEntry } from "./src/EditEntry";
-import { SettingsScreen, EXPIRY_DAYS } from "./src/SettingsScreen";
+import { SettingsScreen } from "./src/SettingsScreen";
+import { Expiry, expiryReminder, loadExpiry, markInstalled } from "./src/expiry";
+import { Draft, draftSets, loadDraft } from "./src/draft";
+import { KIND_LABEL } from "./src/workout";
 import { Week } from "./src/Week";
 import { Trend } from "./src/Trend";
 import { Train } from "./src/Train";
@@ -85,7 +88,8 @@ function AppInner() {
   const [editing, setEditing] = useState<Entry | null>(null);
   const [undo, setUndo] = useState<Entry | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [signed, setSigned] = useState<string | null>(null);
+  const [expiry, setExpiry] = useState<Expiry | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null); // seduta iniziata e non salvata
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [cal, setCal] = useState(false);
   /* iOS tiene l'app in memoria: se la riapri in un giorno nuovo, passa a oggi. Con una finestra aperta non cambia giorno,
@@ -104,7 +108,7 @@ function AppInner() {
   useEffect(() => {
     getSettings().then(x => { setSet(x); setReady(true); });
     loadTheme(); loadLang();
-    (async () => { let sg = await kvGet("signed_at"); if (!sg) { sg = ymd(new Date()); await kvSet("signed_at", sg); } setSigned(sg); setLastBackup(await kvGet("last_backup")); })();
+    (async () => { setExpiry(await loadExpiry()); setLastBackup(await kvGet("last_backup")); setDraft(await loadDraft(await listWorkouts())); })();
   }, [tab]);
   useEffect(() => { if (!undo) return; const h = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(h); }, [undo]);
   useEffect(() => { reload(); }, [reload]);
@@ -133,10 +137,10 @@ function AppInner() {
   const verdict = dayV ? combine(dayV, date === ymd(nowD) ? weekMood(ov, settings) : null) : null;
   const label = date === ymd(new Date()) ? "Oggi" : parse(date).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "short" });
 
-  const daysToExpiry = signed ? EXPIRY_DAYS - dayDiff(ymd(new Date()), signed) : null;
+  const expMsg = expiryReminder(expiry);
   const backupAge = lastBackup ? dayDiff(ymd(new Date()), lastBackup) : null;
   const reminders: string[] = [];
-  if (daysToExpiry != null && daysToExpiry <= 2) reminders.push(daysToExpiry > 0 ? `L'app scade tra circa ${daysToExpiry} ${daysToExpiry === 1 ? "giorno" : "giorni"}: esporta il backup e reinstallala dal Mac.` : "L'app sta per scadere o è scaduta: reinstalla dal Mac (i dati restano).");
+  if (expMsg) reminders.push(expMsg);
   if (backupAge == null || backupAge >= 7) reminders.push(backupAge == null ? "Non hai ancora fatto un backup: Impostazioni → Esporta backup." : `Ultimo backup ${backupAge} giorni fa.`);
   const afterChange = async () => {
     const it = await dayEntries(date); setItems(it);
@@ -191,10 +195,16 @@ function AppInner() {
           )}
         </View>
       )}
+      {draft && (
+        <Pressable style={[s.banner, { marginBottom: 12 }]} onPress={() => setTab("allenamenti")}>
+          <Text style={s.t}>{draft.edit ? "Modifica non finita" : "Seduta non finita"}: {KIND_LABEL[draft.kind]}, {draftSets(draft)} serie fatte.</Text>
+          <Text style={[s.sub, { color: c.accent, fontWeight: "700", marginTop: 6 }]}>Vai ad Allenamenti</Text>
+        </Pressable>
+      )}
       {reminders.length > 0 && (
         <View style={[s.banner, { marginBottom: 12 }]}>
           {reminders.map((r, i) => <Text key={i} style={[s.t, i > 0 && { marginTop: 6 }]}>{r}</Text>)}
-          {daysToExpiry != null && daysToExpiry <= 2 && <Pressable onPress={async () => { await kvSet("signed_at", ymd(new Date())); setSigned(ymd(new Date())); }}><Text style={[s.sub, { color: c.accent, fontWeight: "700", marginTop: 6 }]}>Ho appena reinstallato l'app</Text></Pressable>}
+          {expMsg && !expiry?.real && <Pressable onPress={async () => { await markInstalled(); setExpiry(await loadExpiry()); }}><Text style={[s.sub, { color: c.accent, fontWeight: "700", marginTop: 6 }]}>Ho appena reinstallato l'app</Text></Pressable>}
         </View>
       )}
 
