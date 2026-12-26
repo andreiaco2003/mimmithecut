@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { LOC } from "./src/lang";
-import { Animated, Dimensions, Easing, PanResponder, Pressable, SafeAreaView, ScrollView, View } from "react-native";
+import { Animated, AppState, Dimensions, Easing, PanResponder, Pressable, SafeAreaView, ScrollView, View } from "react-native";
 import { Alert, Text } from "./src/i18n";
 import { StatusBar } from "expo-status-bar";
 import { AddFlow } from "./src/AddFlow";
@@ -88,6 +88,17 @@ function AppInner() {
   const [signed, setSigned] = useState<string | null>(null);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
   const [cal, setCal] = useState(false);
+  /* iOS tiene l'app in memoria: se la riapri in un giorno nuovo, passa a oggi. Con una finestra aperta non cambia giorno,
+     così una voce iniziata prima di mezzanotte resta nel suo giorno: si aggiorna al rientro successivo. */
+  const [seenDay, setSeenDay] = useState(ymd(new Date()));
+  const inModal = !!adding || !!editing || !!naming || cal;
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", st => {
+      const now = ymd(new Date());
+      if (st === "active" && now !== seenDay && !inModal) { setSeenDay(now); setDate(now); }
+    });
+    return () => sub.remove();
+  }, [seenDay, inModal]);
 
   const reload = useCallback(async () => { const x = await dayEntries(date); setItems(x); setItemsDate(date); }, [date]);
   useEffect(() => {
