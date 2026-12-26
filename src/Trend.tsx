@@ -5,6 +5,7 @@ import { Text } from "./i18n";
 import { dayMacros } from "./db";
 import { healthAvailable, readRange, HealthRange } from "./health";
 import { plan } from "./plan";
+import { STEPS_MIN } from "./score";
 import { Settings } from "./types";
 import { addDays, dayDiff, fmt, parse, ymd } from "./util";
 import { useTheme } from "./theme";
@@ -81,7 +82,7 @@ export function Trend({ settings }: { settings: Settings }) {
   const kMA = lastOf(d.maK), wMA = lastOf(d.maW), w0 = firstOf(d.maW), pMA = lastOf(d.maP);
   const barK = d.kcal.map((v, i) => (v != null && v > d.planReal[i] ? c.warn : c.accent));
   const barP = d.prot.map(v => (v != null && v >= settings.protMin ? c.accent : c.sub));
-  const barS = d.steps.map(v => (v != null && v >= 9000 ? c.accent : c.sub));
+  const barS = d.steps.map(v => (v != null && v >= STEPS_MIN ? c.accent : c.sub));
   const Seg = ({ k, t }: { k: "14" | "30" | "all"; t: string }) => (
     <Pressable onPress={() => setRange(k)} style={[s.btn2, { flex: 1, marginTop: 0, paddingVertical: 9 }, range === k && s.sel]}><Text style={[s.btn2Text, { fontSize: 14 }]}>{t}</Text></Pressable>
   );
@@ -158,8 +159,8 @@ export function Trend({ settings }: { settings: Settings }) {
         <>
           <View style={s.card}>
             <Text style={[s.section, { marginBottom: 6 }]}>Passi</Text>
-            <Chart n={n} fmtY={v => fmt(v)} xLabels={xl} bars={d.steps} barColors={barS} refs={[{ y: 9000, label: "9.000", color: c.accent }]} />
-            <Text style={[s.sub, { marginTop: 8 }]}>{mean(d.steps.filter((x): x is number => x != null)) != null ? `Media ${fmt(mean(d.steps.filter((x): x is number => x != null))!)} passi` : "Nessun dato"} · {d.steps.filter(v => v != null && v >= 9000).length} giorni sopra 9.000.</Text>
+            <Chart n={n} fmtY={v => fmt(v)} xLabels={xl} bars={d.steps} barColors={barS} refs={[{ y: STEPS_MIN, label: fmt(STEPS_MIN), color: c.accent }]} />
+            <Text style={[s.sub, { marginTop: 8 }]}>{mean(d.steps.filter((x): x is number => x != null)) != null ? `Media ${fmt(mean(d.steps.filter((x): x is number => x != null))!)} passi` : "Nessun dato"} · {d.steps.filter(v => v != null && v >= STEPS_MIN).length} giorni sopra {fmt(STEPS_MIN)}.</Text>
           </View>
           <View style={s.card}>
             <Text style={[s.section, { marginBottom: 6 }]}>Calorie attive (Apple Watch)</Text>

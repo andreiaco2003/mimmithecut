@@ -95,10 +95,12 @@ function AppInner() {
   /* iOS tiene l'app in memoria: se la riapri in un giorno nuovo, passa a oggi. Con una finestra aperta non cambia giorno,
      così una voce iniziata prima di mezzanotte resta nel suo giorno: si aggiorna al rientro successivo. */
   const [seenDay, setSeenDay] = useState(ymd(new Date()));
+  const [wake, setWake] = useState(0); // cresce a ogni ritorno in primo piano: fa rileggere Salute
   const inModal = !!adding || !!editing || !!naming || cal;
   useEffect(() => {
     const sub = AppState.addEventListener("change", st => {
       const now = ymd(new Date());
+      if (st === "active") setWake(x => x + 1);
       if (st === "active" && now !== seenDay && !inModal) { setSeenDay(now); setDate(now); }
     });
     return () => sub.remove();
@@ -116,12 +118,17 @@ function AppInner() {
   useEffect(() => {
     (async () => { const sp = await getSupps(), nm = await takenOn(date); suppCache = { supps: sp, taken: { date, names: nm } }; setSupps(sp); setTakenS({ date, names: nm }); setSaltA({ date, g: await saltAdded(date) }); })();
   }, [date, tab]);
-  useEffect(() => { if (healthAvailable) readHealth(date).then(d => setHealth({ date, d })); }, [date]);
+  useEffect(() => {
+    if (!healthAvailable) return;
+    let on = true; // una risposta arrivata dopo il cambio di giorno, o superata da una lettura più nuova, si ignora
+    readHealth(date).then(d => { if (on) setHealth({ date, d }); });
+    return () => { on = false; };
+  }, [date, wake]);
 
   const ad = useAdaptation(settings, items);
-  const score = useScore(settings, items);
-  const ov = useOverview(settings, items.length + tab); // anche al cambio scheda: allenamenti o piano possono essere cambiati
-  const [recap, closeRecap] = useRecap(settings, items);
+  const score = useScore(settings, items, wake);
+  const ov = useOverview(settings, items.length + tab, wake); // anche al cambio scheda: allenamenti o piano possono essere cambiati
+  const [recap, closeRecap] = useRecap(settings, items, wake);
   if (!ready) return <View style={s.screen} />;
   const hd = health && health.date === date ? health.d : undefined; // undefined = ancora in lettura
   const activeSupps = supps.filter(x => date >= x.from);

@@ -14,7 +14,7 @@ interface Recap { key: string; score: Score; kcal: number | null; planKcal: numb
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
 /* Riepilogo della settimana appena finita: compare lunedì e martedì, una volta sola. Mai voti sul singolo giorno. */
-export function useRecap(settings: Settings, tick?: unknown) {
+export function useRecap(settings: Settings, tick?: unknown, wake?: number) {
   const [r, setR] = useState<Recap | null>(null);
   useEffect(() => {
     let alive = true;
@@ -38,7 +38,7 @@ export function useRecap(settings: Settings, tick?: unknown) {
       if (alive) setR({ key: mon, score, kcal: mean(logged.map(d => byDay[d].kcal)), planKcal: mean(logged.map(d => plan(settings, d).real)), lifts, wNow: w1, wDelta: w1 != null && w0 != null ? w1 - w0 : null });
     })();
     return () => { alive = false; };
-  }, [settings, tick]);
+  }, [settings, tick, wake]);
   return [r, async () => { if (r) { await kvSet("recap_done", r.key); setR(null); } }] as const;
 }
 

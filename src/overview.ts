@@ -18,9 +18,10 @@ export interface Overview {
   steps7: number | null;
 }
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
-let cache: { day: string; h: HealthRange | null } | null = null;
+/* Lettura di Salute riusata finché non cambia il giorno o l'app non torna in primo piano (`wake`). */
+let cache: { day: string; wake: number; h: HealthRange | null } | null = null;
 
-export function useOverview(settings: Settings, tick?: unknown): Overview | null {
+export function useOverview(settings: Settings, tick?: unknown, wake = 0): Overview | null {
   const today = ymd(new Date());
   const [ov, setOv] = useState<Overview | null>(null);
   useEffect(() => {
@@ -28,7 +29,7 @@ export function useOverview(settings: Settings, tick?: unknown): Overview | null
     (async () => {
       const from = addDays(today, -27);
       const [rows, ws] = await Promise.all([dayTotalsRange(from, today), listWorkouts(), loadPlan()]);
-      if (!cache || cache.day !== today) cache = { day: today, h: healthAvailable ? await readRange(from, today).catch(() => null) : null };
+      if (!cache || cache.day !== today || cache.wake !== wake) cache = { day: today, wake, h: healthAvailable ? await readRange(from, today).catch(() => null) : null };
       const h = cache.h;
       const wDay: Record<string, number[]> = {};
       for (const w of h?.weights || []) (wDay[w.date] ||= []).push(w.kg);
@@ -50,6 +51,6 @@ export function useOverview(settings: Settings, tick?: unknown): Overview | null
       if (on) setOv(o);
     })().catch(() => {});
     return () => { on = false; };
-  }, [today, tick, settings.protMin, settings.adaptFrom]);
+  }, [today, tick, wake, settings.protMin, settings.adaptFrom]);
   return ov;
 }

@@ -11,7 +11,7 @@ import { Entry, Workout } from "./types";
 import { healthAvailable, readRange, HealthRange } from "./health";
 import { adaptSchedule, baseKcal, dayTarget, plan } from "./plan";
 import { useAdaptation } from "./adapt";
-import { useScore } from "./score";
+import { STEPS_MIN, useScore } from "./score";
 import { AnimBar } from "./anim";
 import { Settings } from "./types";
 import { addDays, dayDiff, fmt, parse, ymd } from "./util";
@@ -279,10 +279,10 @@ export function Week({ settings }: { settings: Settings }) {
         <View style={s.card}>
           <Text style={[s.section, { marginBottom: 8 }]}>Movimento (Apple Watch)</Text>
           <View style={s.chips}>
-            <View style={s.chip}><Text style={[s.chipV, stepsAvg != null && stepsAvg >= 9000 && { color: c.accent }]}>{stepsAvg != null ? fmt(stepsAvg) : "—"}</Text><Text style={s.chipL}>PASSI MEDI</Text></View>
+            <View style={s.chip}><Text style={[s.chipV, stepsAvg != null && stepsAvg >= STEPS_MIN && { color: c.accent }]}>{stepsAvg != null ? fmt(stepsAvg) : "—"}</Text><Text style={s.chipL}>PASSI MEDI</Text></View>
             <View style={s.chip}><Text style={s.chipV}>{activeAvg != null ? fmt(activeAvg) : "—"}</Text><Text style={s.chipL}>KCAL ATTIVE MEDIE</Text></View>
           </View>
-          <Text style={[s.sub, { marginTop: 8 }]}>Obiettivo passi: almeno ~9.000 al giorno.</Text>
+          <Text style={[s.sub, { marginTop: 8 }]}>Obiettivo passi: almeno ~{fmt(STEPS_MIN)} al giorno.</Text>
         </View>
       )}
 

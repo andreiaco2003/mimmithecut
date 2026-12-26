@@ -7,7 +7,8 @@ import { Settings } from "./types";
 import { addDays, ymd } from "./util";
 import { isLift, loadPlan, targetWeek } from "./workout";
 
-export const STEPS_MIN = 8500;
+/* Obiettivo di passi al giorno: unica soglia per punteggio, giudizio di Mimmi, Settimana e Andamento. */
+export const STEPS_MIN = 9000;
 export interface Part { key: string; label: string; pts: number; max: number; detail: string }
 export interface Score { total: number | null; label: string; level: 0 | 1 | 2; parts: Part[]; low: number; days: number }
 const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
@@ -42,7 +43,7 @@ export function computeScore(s: Settings, byDay: Record<string, { kcal: number; 
 
 let scoreCache: { day: string; sc: Score } | null = null;
 
-export function useScore(settings: Settings, tick?: unknown): Score | null {
+export function useScore(settings: Settings, tick?: unknown, wake?: number): Score | null {
   const [sc, setSc] = useState<Score | null>(scoreCache && scoreCache.day === ymd(new Date()) ? scoreCache.sc : null);
   useEffect(() => {
     if (!settings.showScore) { setSc(null); return; }
@@ -62,6 +63,6 @@ export function useScore(settings: Settings, tick?: unknown): Score | null {
       if (alive) setSc(res);
     })();
     return () => { alive = false; };
-  }, [settings, tick]);
+  }, [settings, tick, wake]);
   return sc;
 }

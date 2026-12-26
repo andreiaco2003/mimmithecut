@@ -36,6 +36,7 @@ export function moodFor(i: MoodIn): MoodOut {
 /* ——— Quadro generale: peso, kcal, proteine, allenamenti, passi ——— */
 import type { Overview } from "./overview";
 import { LOC } from "./lang";
+import { STEPS_MIN } from "./score";
 export interface Tip { text: string; sev: 0 | 1 }
 export interface WeekMood { level: 0 | 1 | 2 | null; headline: string; chips: { label: string; value: string; ok: boolean | null }[]; tips: Tip[] }
 
@@ -80,7 +81,7 @@ export function weekMood(o: Overview | null, s: { protMin: number; rateMin: numb
     else chips.push({ label: "Proteine", value: `${o.protDays}/${o.loggedDays} gg`, ok: o.protDays >= Math.ceil(o.loggedDays * 0.7) });
   }
   if (o.steps7 != null) {
-    if (o.steps7 < 8000) { warn++; chips.push({ label: "Passi", value: `${Math.round(o.steps7 / 100) / 10}k`, ok: false }); tips.push({ sev: 1, text: `Passi medi ${Math.round(o.steps7).toLocaleString(LOC())}: puntare a ~9.000 al giorno è il modo più semplice di alzare il dispendio senza fame.` }); }
+    if (o.steps7 < STEPS_MIN) { warn++; chips.push({ label: "Passi", value: `${Math.round(o.steps7 / 100) / 10}k`, ok: false }); tips.push({ sev: 1, text: `Passi medi ${Math.round(o.steps7).toLocaleString(LOC())}: puntare a ~${STEPS_MIN.toLocaleString(LOC())} al giorno è il modo più semplice di alzare il dispendio senza fame.` }); }
     else chips.push({ label: "Passi", value: `${Math.round(o.steps7 / 100) / 10}k`, ok: true });
   }
 
