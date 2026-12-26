@@ -133,9 +133,12 @@ export async function kvSet(k: string, v: string) { await (await db()).runAsync(
 export async function getTemplates(): Promise<Template[]> {
   try { return JSON.parse((await kvGet("templates")) || "[]"); } catch { return []; }
 }
+/* Esercizi rinominati: lo storico salvato col vecchio nome si legge col nuovo. */
+const EX_RENAME: Record<string, string> = { "T-Bar / Row": "T-Bar", "Chest press (blu)": "Chest press inclinata (blu)", "Chest press inclinata": "Chest press inclinata (blu)" };
+const exName = (n: string) => EX_RENAME[n] || n;
 export async function listWorkouts(): Promise<Workout[]> {
   const rows = await (await db()).getAllAsync<any>("SELECT * FROM workouts ORDER BY date, rowid");
-  return rows.map(r => { let d: any = {}; try { d = JSON.parse(r.data || "{}"); } catch {} return { id: r.id, date: r.date, kind: r.kind, note: r.note || "", sets: d.sets || [], skipped: d.skipped || [] }; });
+  return rows.map(r => { let d: any = {}; try { d = JSON.parse(r.data || "{}"); } catch {} return { id: r.id, date: r.date, kind: r.kind, note: r.note || "", sets: (d.sets || []).map((x: any) => ({ ...x, ex: exName(x.ex) })), skipped: (d.skipped || []).map(exName) }; });
 }
 export async function saveWorkout(w: Workout) {
   await (await db()).runAsync("INSERT OR REPLACE INTO workouts(id,date,kind,note,data) VALUES(?,?,?,?,?)", w.id, w.date, w.kind, w.note, JSON.stringify({ sets: w.sets, skipped: w.skipped }));

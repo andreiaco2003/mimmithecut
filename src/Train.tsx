@@ -9,7 +9,7 @@ import { Chart } from "./Chart";
 import { Acc, PromptModal } from "./ui";
 import { Calendar } from "./Calendar";
 import { AnimBar, Confetti, Pop, smooth } from "./anim";
-import { PLANS, PlanId, SessionKey, altKind, getPlanId, loadPlan, planDef, planExercises, refVol, savePlan, sessionEx, targetWeek, ALL_EX, ALTS, Ex, allAlts, altEx, KIND_LABEL, daysSince, exByName, fmtKg, history, isLift, newPRs, nextKind, weekLifts, setCount, suggest, trend, volume, weekly } from "./workout";
+import { PLANS, PlanId, SessionKey, altKind, getPlanId, loadPlan, planDef, planExercises, refVol, savePlan, sessionEx, targetWeek, ALL_EX, ALTS, Ex, allAlts, altEx, KIND_LABEL, daysSince, exByName, extraLifts, fmtKg, infoVol, isFlex, restSec, history, isLift, newPRs, nextKind, weekLifts, setCount, suggest, trend, volume, weekly } from "./workout";
 import { Workout, WKind } from "./types";
 import { addDays, fmt, num, parse, uid, ymd } from "./util";
 import { useTheme } from "./theme";
@@ -29,9 +29,9 @@ function SetRow({ i, r, onChange, onDone }: { i: number; r: Row; onChange: (r: R
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
       <Text style={[s.sub, { width: 18 }]}>{i + 1}</Text>
-      <TextInput style={[s.input, { flex: 1, marginBottom: 0, textAlign: "center", opacity: r.done ? 0.55 : 1 }]} value={r.kg} onChangeText={v => onChange({ ...r, kg: v })} keyboardType="decimal-pad" selectTextOnFocus placeholder="kg" placeholderTextColor={c.sub} />
+      <TextInput style={[s.input, { flex: 1, minWidth: 0, marginBottom: 0, textAlign: "center", opacity: r.done ? 0.55 : 1 }]} value={r.kg} onChangeText={v => onChange({ ...r, kg: v })} keyboardType="decimal-pad" selectTextOnFocus placeholder="kg" placeholderTextColor={c.sub} />
       <Text style={s.sub}>×</Text>
-      <TextInput style={[s.input, { flex: 1, marginBottom: 0, textAlign: "center", opacity: r.done ? 0.55 : 1 }]} value={r.reps} onChangeText={v => onChange({ ...r, reps: v })} keyboardType="number-pad" selectTextOnFocus placeholder="reps" placeholderTextColor={c.sub} />
+      <TextInput style={[s.input, { flex: 1, minWidth: 0, marginBottom: 0, textAlign: "center", opacity: r.done ? 0.55 : 1 }]} value={r.reps} onChangeText={v => onChange({ ...r, reps: v })} keyboardType="number-pad" selectTextOnFocus placeholder="reps" placeholderTextColor={c.sub} />
       <Pressable onPress={onDone} hitSlop={8}>
         <Pop on={r.done} style={{ width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: r.done ? c.btn : c.card, borderWidth: 1.5, borderColor: r.done ? c.btn : c.line }}>
           <Text style={{ color: r.done ? "#fff" : c.sub, fontSize: 20, fontWeight: "800" }}>✓</Text>
@@ -63,6 +63,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
     return out;
   });
   const [swap, setSwap] = useState<number | null>(null);
+  const [quick, setQuick] = useState(!!draft?.quick);
   const [note, setNote] = useState(draft?.note ?? edit?.note ?? "");
   // Il recupero si basa sull'ora di fine, non su un conto alla rovescia: continua anche se esci dall'app e torna giusto.
   const [restEnd, setRestEnd] = useState<number | null>(draft?.restEnd && draft.restEnd > Date.now() ? draft.restEnd : null);
@@ -76,7 +77,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
   const saved = useRef(false);
   useEffect(() => {
     if (saved.current || (!draft && exs === start.exs && date === start.date && note === start.note)) return;
-    saveDraft({ id, edit: !!edit, kind, date, note, restEnd, exs: exs.map(x => ({ name: x.ex.name, base: x.base.name, rows: x.rows })) }).catch(() => {});
+    saveDraft({ id, edit: !!edit, kind, date, note, restEnd, quick, exs: exs.map(x => ({ name: x.ex.name, base: x.base.name, rows: x.rows })) }).catch(() => {});
   }, [exs, date, note, restEnd]);
   useEffect(() => {
     if (restEnd == null) return;
@@ -94,9 +95,18 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
   const done = (ei: number, ri: number) => {
     const r = exs[ei].rows[ri];
     setRow(ei, ri, { ...r, done: !r.done });
-    if (!r.done) setRestEnd(Date.now() + (exs[ei].ex.hi <= 10 ? 150 : 90) * 1000);
+    if (!r.done) setRestEnd(Date.now() + restSec(kind, exs[ei].ex) * 1000);
   };
   const addRow = (ei: number) => setExs(a => a.map((x, i) => (i === ei ? { ...x, rows: [...x.rows, { ...(x.rows[x.rows.length - 1] || { kg: "", reps: "" }), done: false }] } : x)));
+  /* "Ho 30 minuti": via gli extra e 2 serie a testa. Le serie già spuntate restano tutte. */
+  const goQuick = () => {
+    smooth(); setSwap(null); setQuick(true);
+    setExs(a => a.map(x => {
+      let free = x.ex.extra ? 0 : 2 - x.rows.filter(r => r.done).length;
+      return { ...x, rows: x.rows.filter(r => r.done || free-- > 0) };
+    }).filter(x => x.rows.length > 0));
+  };
+  const fit = (x: ExState): ExState => (quick ? { ...x, rows: x.rows.slice(0, 2) } : x);
   const total = exs.reduce((a, x) => a + x.rows.filter(r => r.done).length, 0);
   const vol = exs.reduce((a, x) => a + x.rows.filter(r => r.done).reduce((b, r) => b + num(r.kg) * num(r.reps), 0), 0);
 
@@ -114,7 +124,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
   const used = (n: string) => exs.some(x => x.ex.name === n);
   const left = ALL_EX.filter(e => !used(e.name));
   const variants = allAlts().filter(e => !used(e.name));
-  const doSwap = (ei: number, name: string) => { setExs(a => a.map((x, i) => (i === ei ? mk(altEx(x.base, name), x.base, ws) : x))); setSwap(null); };
+  const doSwap = (ei: number, name: string) => { setExs(a => a.map((x, i) => (i === ei ? fit(mk(altEx(x.base, name), x.base, ws)) : x))); setSwap(null); };
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -141,11 +151,14 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
           )}
           <ScrollView contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
             <Text style={[s.sub, { marginBottom: 10 }]}>{total} serie fatte · volume {fmt(vol)} kg · mantieni il carico, 2-3 ripetizioni in riserva.</Text>
+            {isFlex(kind) && !edit && <View>{quick
+              ? <Text style={[s.sub, { marginBottom: 10 }]}>Seduta breve: 2 serie per esercizio, senza extra.</Text>
+              : <Pressable style={[s.btn2, { marginTop: 0, marginBottom: 12 }]} onPress={goQuick}><Text style={s.btn2Text}>Ho 30 minuti</Text></Pressable>}</View>}
             {exs.map((x, ei) => (
               <View key={x.ex.name} style={s.card}>
                 <View style={s.row}>
                   <Text style={[s.h2, { flex: 1 }]}>{x.ex.name}{x.ex.extra ? " · extra" : ""}</Text>
-                  <Text style={s.sub}>{x.ex.sets}×{x.ex.lo}-{x.ex.hi}</Text>
+                  <Text style={s.sub}>{quick ? 2 : x.ex.sets}×{x.ex.lo}-{x.ex.hi}</Text>
                 </View>
                 {x.ex.name !== x.base.name && <Text style={s.sub}>Variante di {x.base.name}</Text>}
                 {!!x.last && <Text style={[s.t, { fontWeight: "600" }]}>{x.last}</Text>}
@@ -158,7 +171,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
                 {swap === ei && (
                   <View style={{ marginTop: 4 }}>
                     <Text style={s.label}>Alternative per {x.base.group}</Text>
-                    {[x.base.name, ...(ALTS[x.base.group] || []).map(a => a.name)].filter(n => n !== x.ex.name).map(n => (
+                    {[...new Set([x.base.name, ...(ALTS[x.base.group] || []).map(a => a.name)])].filter(n => n !== x.ex.name).map(n => (
                       <Pressable key={n} onPress={() => doSwap(ei, n)} style={[s.row, { borderTopWidth: 0.5, borderColor: c.line }]}>
                         <Text style={[s.t, { flex: 1 }]}>{n === x.base.name ? `${n} (scheda)` : n}</Text>
                         <Text style={s.sub}>{lastText(ws, n)}</Text>
@@ -199,7 +212,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
               <Pop on style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: c.accent, alignItems: "center", justifyContent: "center", marginBottom: 12 }}><Text style={{ color: "#fff", fontSize: 34, fontWeight: "800" }}>✓</Text></Pop>
               <Text style={s.h1}>{edit ? "Seduta aggiornata" : "Seduta salvata"}</Text>
               <Text style={[s.sub, { marginTop: 4, textAlign: "center" }]}>{fin.n} serie · volume {fmt(fin.vol)} kg</Text>
-              {fin.week >= targetWeek() && <Text style={[s.t, { color: c.accent, fontWeight: "800", marginTop: 12, textAlign: "center" }]}>Settimana completa: {fin.week}/{targetWeek()} sedute</Text>}
+              {fin.week >= targetWeek() && <Text style={[s.t, { color: c.accent, fontWeight: "800", marginTop: 12, textAlign: "center" }]}>{extraLifts(fin.week) ? `${fin.week} sedute, ${extraLifts(fin.week)} in più` : isFlex(kind) && fin.week === targetWeek() ? `${fin.week}/${targetWeek()}, settimana completa` : `Settimana completa: ${fin.week}/${targetWeek()} sedute`}</Text>}
               {fin.week < targetWeek() && <Text style={[s.sub, { marginTop: 8 }]}>{fin.week}/{targetWeek()} sedute questa settimana</Text>}
               {fin.prs.length > 0 && (
                 <View style={{ marginTop: 12, alignSelf: "stretch" }}>
@@ -229,6 +242,7 @@ export function Train() {
   const [pick, setPick] = useState(false);
   const [open, setOpen] = useState<Workout | null>(null);
   const [other, setOther] = useState(false);
+  const [choose, setChoose] = useState(false);
   const reload = useCallback(async () => { await loadPlan(); setPid(getPlanId()); const w = await listWorkouts(); setWs(w); setDraft(await loadDraft(w)); setReady(true); }, []);
   useEffect(() => { reload(); }, [reload]);
   if (!ready) return <View style={s.screen} />;
@@ -237,14 +251,14 @@ export function Train() {
   const lifts = ws.filter(isLift);
   const wk = weekly(ws, today, 8);
   const thisWeek = wk[wk.length - 1];
-  const next = nextKind(ws), alt = altKind(ws), pd = planDef();
+  const next = nextKind(ws, today), alt = altKind(ws, today), pd = planDef(), flex = pd.id === "flex", more = extraLifts(thisWeek.lifts);
   const lastLift = [...lifts].sort((a, b) => a.date.localeCompare(b.date)).pop();
   const since = lastLift ? daysSince(lastLift.date, today) : null;
   const done4 = wk.slice(-5, -1);
   const avgSess = done4.length ? done4.reduce((a, x) => a + x.lifts, 0) / done4.length : 0;
   const volAvg = volume(done4.flatMap(x => x.sets));
   const volNow = volume(thisWeek.sets);
-  const neverDone = planExercises().filter(e => !history(ws, e.name).length);
+  const neverDone = planExercises().filter(e => !infoVol().includes(e.group) && !history(ws, e.name).length);
   const xl = wk.map((x, i) => ({ i, text: parse(x.from).toLocaleDateString(LOC(), { day: "numeric", month: "numeric" }) }));
 
   const close = () => { setLog(null); setEditW(null); setResume(null); reload(); };
@@ -252,7 +266,7 @@ export function Train() {
   /* Una bozza alla volta: aprirne un'altra la sovrascriverebbe. */
   const begin = (kind: SessionKey, w: Workout | null = null) => {
     if (draft) { Alert.alert("Hai una seduta non finita", "Riprendila e salvala, oppure scartala prima di aprirne un'altra.", [{ text: "Annulla", style: "cancel" }, { text: "Riprendi", onPress: () => doResume(draft) }]); return; }
-    setEditW(w); setLog(kind);
+    setChoose(false); setEditW(w); setLog(kind);
   };
   const discard = () => Alert.alert("Scartare la bozza?", "Le serie segnate e non salvate vanno perse.", [{ text: "Annulla", style: "cancel" }, { text: "Scarta", style: "destructive", onPress: async () => { await clearDraft(); setDraft(null); } }]);
 
@@ -284,13 +298,16 @@ export function Train() {
 
       <View style={s.hero}>
         <Text style={s.heroSub}>QUESTA SETTIMANA</Text>
-        <Text style={s.heroBig}>{thisWeek.lifts}<Text style={{ fontSize: 22 }}> / {targetWeek()} sedute</Text></Text>
+        <Text style={s.heroBig}>{flex && thisWeek.lifts === targetWeek() ? `${thisWeek.lifts}/${targetWeek()}` : thisWeek.lifts}<Text style={{ fontSize: 22 }}>{more ? ` sedute, ${more} in più` : flex && thisWeek.lifts === targetWeek() ? ", settimana completa" : ` / ${targetWeek()} sedute`}</Text></Text>
         <Text style={[s.heroSub, { marginTop: 4 }]}>{lastLift ? `Ultima: ${KIND_LABEL[lastLift.kind]}, ${since === 0 ? "oggi" : since === 1 ? "ieri" : since + " giorni fa"}` : "Nessuna seduta registrata"}{thisWeek.other ? ` · più ${thisWeek.other} altra attività` : ""} · media {fmt(avgSess, 1)} a settimana</Text>
         <Pressable style={[s.btn, { backgroundColor: "#fff" }]} onPress={() => begin(next)}><Text style={[s.btnText, { color: c.hero }]}>Inizia {KIND_LABEL[next]}</Text></Pressable>
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => begin(alt)}><Text style={[s.btn2Text, { color: "#fff" }]}>Fai {KIND_LABEL[alt]} invece</Text></Pressable>
+          <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => { if (flex) { smooth(); setChoose(!choose); } else begin(alt); }}><Text style={[s.btn2Text, { color: "#fff" }]}>{flex ? (choose ? "Annulla" : "Fai un'altra invece") : `Fai ${KIND_LABEL[alt]} invece`}</Text></Pressable>
           <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => setOther(true)}><Text style={[s.btn2Text, { color: "#fff" }]}>Corsa / altro</Text></Pressable>
         </View>
+        {flex && choose && pd.sessions.map(se => (
+          <Pressable key={se.key} style={[s.btn2, { backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => begin(se.key)}><Text style={[s.btn2Text, { color: "#fff" }]}>{KIND_LABEL[se.key]}{thisWeek.sets.some(w => w.kind === se.key) && <Text> ✓</Text>}</Text></Pressable>
+        ))}
       </View>
 
       <View style={s.card}>
@@ -310,7 +327,7 @@ export function Train() {
                 <View key={e.name} style={[s.row, { borderBottomWidth: 0.5, borderColor: c.line }]}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={s.t}>{e.name}{e.extra ? "  · extra" : ""}</Text>
-                    <Text style={[s.sub, !l && { color: c.warn }]}>{l ? `${fmtKg(l.kg)} kg × ${l.reps} · ${dLabel(l.date)} · ${h.length} sedute` : "mai registrato"}</Text>
+                    <Text style={[s.sub, !l && !infoVol().includes(e.group) && { color: c.warn }]}>{l ? `${fmtKg(l.kg)} kg × ${l.reps} · ${dLabel(l.date)} · ${h.length} sedute` : "mai registrato"}</Text>
                     {!!l && <Text style={s.sub}>{sg.note}</Text>}
                   </View>
                   <Text style={{ fontSize: 18, color: trend(ws, e.name) === "down" ? c.warn : c.accent }}>{arrow(trend(ws, e.name))}</Text>
@@ -334,6 +351,12 @@ export function Train() {
             </View>
           );
         })}
+        {infoVol().map(g => (
+          <View key={g} style={{ marginBottom: 10 }}>
+            <View style={s.row}><Text style={[s.t, { flex: 1 }]}>{g}</Text><Text style={s.sub}>solo informativo</Text></View>
+            <Text style={s.sub}>media {fmt((volAvg[g] || 0) / Math.max(1, done4.length), 1)} a settimana · questa settimana {fmt(volNow[g] || 0)}</Text>
+          </View>
+        ))}
         <Text style={s.sub}>Media delle ultime {done4.length} settimane complete. Le sedute importate dal foglio valgono le serie del piano.</Text>
       </Acc>
 

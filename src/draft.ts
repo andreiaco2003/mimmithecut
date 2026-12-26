@@ -5,7 +5,7 @@ import { SessionKey } from "./workout";
 /* Bozza della seduta in corso, salvata a ogni modifica: se iOS chiude l'app le serie non si perdono.
    `id` è già quello della seduta finale: se la seduta risulta salvata, la bozza è superata e si butta. */
 export interface DraftRow { kg: string; reps: string; done: boolean }
-export interface Draft { id: string; edit: boolean; kind: SessionKey; date: string; note: string; restEnd: number | null; exs: { name: string; base: string; rows: DraftRow[] }[] }
+export interface Draft { id: string; edit: boolean; kind: SessionKey; date: string; note: string; restEnd: number | null; /** "Ho 30 minuti" già usato */ quick?: boolean; exs: { name: string; base: string; rows: DraftRow[] }[] }
 
 export const saveDraft = (d: Draft) => kvSet("workout_draft", JSON.stringify(d));
 export const clearDraft = () => kvSet("workout_draft", "");

@@ -5,7 +5,7 @@ import { healthAvailable, readRange } from "./health";
 import { plan } from "./plan";
 import { Settings } from "./types";
 import { addDays, ymd } from "./util";
-import { isLift, loadPlan, targetWeek } from "./workout";
+import { extraLifts, isLift, loadPlan, targetWeek } from "./workout";
 
 /* Obiettivo di passi al giorno: unica soglia per punteggio, giudizio di Mimmi, Settimana e Andamento. */
 export const STEPS_MIN = 9000;
@@ -29,7 +29,7 @@ export function computeScore(s: Settings, byDay: Record<string, { kcal: number; 
     { key: "kcal", label: "Calorie vs piano", max: 35, f: kf, pts: 0, detail: `media ${Math.round(avg)} su ${Math.round(planAvg)} (${dev <= 150 ? "dentro" : "fuori"} ±150)` },
     { key: "prot", label: "Proteine", max: 25, f: pd / L, pts: 0, detail: `${pd}/${L} giorni ≥ ${s.protMin} g` },
     { key: "log", label: "Giorni registrati", max: 15, f: L / 7, pts: 0, detail: `${L}/7` },
-    { key: "train", label: "Allenamenti", max: 15, f: Math.min(lifts, targetWeek()) / targetWeek(), pts: 0, detail: `${lifts}/${targetWeek()} sedute` },
+    { key: "train", label: "Allenamenti", max: 15, f: Math.min(lifts, targetWeek()) / targetWeek(), pts: 0, detail: extraLifts(lifts) ? `${lifts} sedute, ${extraLifts(lifts)} in più` : `${lifts}/${targetWeek()} sedute` },
   ];
   if (sd.length >= 3) parts.push({ key: "steps", label: "Passi", max: 10, f: sOk / sd.length, pts: 0, detail: `${sOk}/${sd.length} giorni ≥ ${STEPS_MIN.toLocaleString(LOC())}` });
   const maxSum = parts.reduce((a, p) => a + p.max, 0);

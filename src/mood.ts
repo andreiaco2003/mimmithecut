@@ -37,6 +37,7 @@ export function moodFor(i: MoodIn): MoodOut {
 import type { Overview } from "./overview";
 import { LOC } from "./lang";
 import { STEPS_MIN } from "./score";
+import { extraLifts } from "./workout";
 export interface Tip { text: string; sev: 0 | 1 }
 export interface WeekMood { level: 0 | 1 | 2 | null; headline: string; chips: { label: string; value: string; ok: boolean | null }[]; tips: Tip[] }
 
@@ -67,7 +68,7 @@ export function weekMood(o: Overview | null, s: { protMin: number; rateMin: numb
 
   // Allenamenti: quanti ne chiede la scheda scelta
   const n = o.sessions7, g = o.sessGoal, nTxt = `${n} ${n === 1 ? "allenamento" : "allenamenti"}`, done = n >= g;
-  chips.push({ label: "Allenamenti", value: `${n}/${g}`, ok: done });
+  chips.push({ label: "Allenamenti", value: extraLifts(n) ? `${n}, ${extraLifts(n)} in più` : `${n}/${g}`, ok: done });
   if (!done && n > 0 && n === g - 1) { warn++; tips.push({ sev: 1, text: `Hai fatto ${nTxt} negli ultimi 7 giorni: ne manca uno per il mantenimento del muscolo.` }); }
   else if (!done) { bad++; tips.push({ sev: 0, text: `Solo ${nTxt} in 7 giorni: nel cut sono i pesi a dire al corpo di tenere il muscolo, non saltarli.` }); }
 
