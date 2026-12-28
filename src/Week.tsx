@@ -84,8 +84,8 @@ export function Week({ settings }: { settings: Settings }) {
   const activeSupps = (data?.sp ?? []).filter(x => last7.some(d => d >= x.from));
   const kgNow = wNow ?? (Object.keys(wDaily).sort().map(d => wDaily[d]).pop() ?? 81);
   const est = rowsL ? estimate({ who: settings, today, kg: kgNow, days: estDays, workouts: ws, wDaily, planKcal: planAvg }) : null;
-  const tdee = est ? est.avg7 : null;
-  const expLoss = est && kAvg != null ? ((est.avg7 - kAvg) * 7) / 7700 : null; // kg/settimana attesi dal modello
+  const tdee = est ? est.typical : null; // le previsioni usano il dispendio tipico, non quello di una settimana insolita
+  const expLoss = est && kAvg != null ? ((est.avg7 - kAvg) * 7) / 7700 : null; // kg attesi dal modello nell'ultima settimana: si confronta col peso, quindi resta sui 7 giorni
 
   const mt = maintAt(settings, today);
   let status = "";
@@ -304,7 +304,7 @@ export function Week({ settings }: { settings: Settings }) {
         {est && tdee != null ? (
           <>
             <Text style={s.big}>{fmt(tdee)}<Text style={s.sub}>  ± {fmt(est.sd)} kcal/giorno</Text></Text>
-            <Text style={[s.sub, { marginTop: 6 }]}>Media degli ultimi 7 giorni: giorno di riposo ~{fmt(est.rest)}, con allenamento ~{fmt(est.train)}. Parte da un modello (metabolismo, passi, serie, digestione) e lo corregge con i tuoi dati: kcal mangiate meno il peso perso sulla finestra di dati (fino a 56 giorni).</Text>
+            <Text style={[s.sub, { marginTop: 6 }]}>Dispendio tipico, calcolato sugli ultimi 28-56 giorni e sul tuo target. Ultimi 7 giorni: ~{fmt(est.avg7)} (giorno di riposo ~{fmt(est.rest)}, con allenamento ~{fmt(est.train)}). Parte da un modello (metabolismo, passi, serie, digestione) e lo corregge con i tuoi dati: kcal mangiate meno il peso perso sulla finestra di dati (fino a 56 giorni).</Text>
             <View style={[s.chips, { marginTop: 10 }]}>
               <View style={s.chip}><Text style={s.chipV}>{est.calibrated ? (est.factor >= 1 ? "+" : "") + fmt((est.factor - 1) * 100, 1) + "%" : "—"}</Text><Text style={s.chipL}>CORREZIONE</Text></View>
               <View style={s.chip}><Text style={s.chipV}>{est.level}</Text><Text style={s.chipL}>AFFIDABILITÀ</Text></View>

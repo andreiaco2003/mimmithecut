@@ -21,6 +21,8 @@ export interface DayIn { kcal: number | null; steps: number | null }
 export interface Est {
   /** Dispendio medio degli ultimi 7 giorni, con taratura. */
   avg7: number;
+  /** Dispendio tipico: passi e allenamenti medi della finestra di taratura e kcal del target. Una settimana insolita lo sposta poco: base delle previsioni. */
+  typical: number;
   /** Margine tipico (1 deviazione standard), in kcal. */
   sd: number;
   /** Fattore appreso (1 = modello di partenza). */
@@ -93,8 +95,11 @@ export function estimate(opts: {
   const typSteps = (() => { const v = last7.map(d => days[d]?.steps).filter((x): x is number => x != null && x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : stepsDef; })();
   const intake7 = (() => { const v = last7.map(d => days[d]?.kcal).filter((x): x is number => x != null && x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : planKcal; })();
   const rest = factor * priorDay(who, kg, typSteps, 0, intake7), train = factor * priorDay(who, kg, typSteps, trainKcal([{ kind: "A", sets: Array(20).fill({ ex: "", kg: 0, reps: 0 }) } as unknown as Workout], kg), intake7);
+  const stepsWin = win.map(d => days[d]?.steps).filter((x): x is number => x != null && x > 0);
+  const typical = factor * priorDay(who, kg, stepsWin.length ? stepsWin.reduce((a, b) => a + b, 0) / stepsWin.length : stepsDef,
+    win.reduce((a, d) => a + trainOn(d), 0) / win.length, planKcal); // allenamento medio su tutti i giorni, riposi compresi
   const sd = Math.max(40, sdF * m7);
   const level: Est["level"] = sd > 170 ? "bassa" : sd > 110 ? "media" : "buona";
   const wData = fw && logged.length >= 14 ? Math.round(100 * (1 / sdF ** 2 - 1 / PRIOR_SD ** 2) / (1 / sdF ** 2)) : 0;
-  return { avg7: factor * m7, sd, factor, weightData: wData, rest, train, observed, obsDays: logged.length, level, calibrated: observed != null };
+  return { avg7: factor * m7, typical, sd, factor, weightData: wData, rest, train, observed, obsDays: logged.length, level, calibrated: observed != null };
 }
