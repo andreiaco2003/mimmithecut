@@ -91,8 +91,6 @@ export const EN: Record<string, string> = {
   "Aggiungi a": "Add to",
   "Aggiungi da oggi": "Add from today",
   "Aggiungi un alimento": "Add a food",
-  "Al top del range per {} sedute: se vuoi salire, {} kg. In mantenimento puoi restare.": "At the top of the range for {} sessions: if you want to progress, {} kg. In maintenance you can stay.",
-  "Al top del range: ancora una volta uguale e poi puoi salire.": "At the top of the range: once more the same, then you can go up.",
   "Al {} (se il ritmo resta)": "By {} (if the pace holds)",
   "Alimentazione, ultimi 7 giorni": "Nutrition, last 7 days",
   "Alimenti riconosciuti dal nome: {}% delle kcal. Più il sale che segni tu. È una stima: marche e ricette cambiano molto, quindi guarda la media e non il singolo giorno.": "Foods recognised by name: {}% of kcal. Plus the salt you log yourself. It's an estimate: brands and recipes vary a lot, so look at the average, not the single day.",
@@ -790,4 +788,8 @@ export const EN: Record<string, string> = {
   "Con 3 sedute coi pesi basta un'uscita, facoltativa.": "With 3 lifting sessions, one outing is enough, and optional.",
   "Con 4 o più sedute coi pesi bastano i passi.": "With 4 or more lifting sessions, your steps are enough.",
   "È un consiglio, non un obiettivo.": "It's a suggestion, not a goal.",
+  "Riferimento 2027: parti da {} kg.": "2027 reference: start from {} kg.",
+  "Puoi salire a {} kg, se erano pulite e con 2 di riserva.": "You can go up to {} kg, if the reps were clean with 2 in reserve.",
+  "Ancora una volta così, poi puoi salire.": "Once more like this, then you can go up.",
+  "Porta tutte le serie a {} ripetizioni.": "Bring every set to {} reps.",
 };

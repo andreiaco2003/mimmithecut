@@ -144,24 +144,37 @@ export function history(ws: Workout[], ex: string): Hist[] {
   return out;
 }
 
-/* Proposta per la prossima volta. Durante il mantenimento il carico resta quello dell'ultima volta: il salto di carico è solo un'informazione. */
+/* Carichi di riferimento da una certa data: kg x ripetizioni da proporre finché non c'è una seduta successiva. Qui l'elenco è vuoto: con dei valori, quegli esercizi ripartono dalla data indicata. */
+export const REF27: { from: string; loads: Record<string, [number, number]> } = { from: "2027-01-01", loads: {} };
+/* Sedute che contano per i progressi: per gli esercizi coi riferimenti 2027 solo da quella data, così non si confrontano con ripetizioni meno controllate. */
+const forProgress = (ws: Workout[], ex: string) => (REF27.loads[ex] ? ws.filter(w => w.date >= REF27.from) : ws);
+
+/* Seduta "al top": almeno 2 serie dell'esercizio, tutte allo stesso carico e tutte al massimo del range o oltre. */
+function allTop(w: Workout, ex: Ex): boolean {
+  const l = w.sets.filter(x => x.ex === ex.name && x.reps > 0);
+  return l.reduce((a, x) => a + setCount(x), 0) >= 2 && l.every(x => x.kg === l[0].kg && x.reps >= ex.hi);
+}
+
+/* Proposta per la prossima volta. Il carico resta quello dell'ultima volta e non sale mai da solo: il salto è solo un suggerimento. */
 export function suggest(ex: Ex, ws: Workout[]) {
-  const h = history(ws, ex.name);
+  const h = history(ws, ex.name), r27 = REF27.loads[ex.name];
+  if (r27 && !h.some(x => x.date > REF27.from)) return { kg: r27[0], reps: r27[1], note: `Riferimento 2027: parti da ${fmtKg(r27[0])} kg.`, last: h.length ? h[h.length - 1] : null };
   if (!h.length) return { kg: ex.ref, reps: ex.lo, note: ex.ref ? `Mai registrato: parto da ${ex.ref} kg (riferimento del foglio).` : "Mai fatto: scegli un carico di partenza prudente (2-3 ripetizioni in riserva).", last: null as Hist | null };
   const last = h[h.length - 1];
   let atTop = 0;
-  for (let i = h.length - 1; i >= 0 && h[i].kg === last.kg && h[i].reps >= ex.hi; i--) atTop++;
+  const done = forProgress(ws, ex.name).filter(w => top(w, ex.name)).sort((a, b) => a.date.localeCompare(b.date));
+  for (let i = done.length - 1; i >= 0 && allTop(done[i], ex) && top(done[i], ex.name)!.kg === last.kg; i--) atTop++;
   let note: string;
-  if (last.reps >= ex.hi) note = atTop >= 2 ? `Al top del range per ${atTop} sedute: se vuoi salire, ${fmtKg(last.kg + ex.step)} kg. In mantenimento puoi restare.` : "Al top del range: ancora una volta uguale e poi puoi salire.";
+  if (last.reps >= ex.hi) note = atTop >= 2 ? `Puoi salire a ${fmtKg(last.kg + ex.step)} kg, se erano pulite e con 2 di riserva.` : atTop === 1 ? "Ancora una volta così, poi puoi salire." : `Porta tutte le serie a ${ex.hi} ripetizioni.`;
   else if (last.reps < ex.lo) note = "Sotto il range: tieni il carico e cerca di rientrare.";
   else note = `Punta a ${last.reps + 1} ripetizioni con lo stesso carico.`;
   return { kg: last.kg, reps: Math.min(ex.hi, Math.max(ex.lo, last.reps)), note, last };
 }
 export const fmtKg = (n: number) => String(Math.round(n * 10) / 10).replace(".", ",");
 
-/* Segnale di forza: confronta le ultime due sedute con la migliore precedente (e1RM). */
+/* Segnale di forza: confronta le ultime due sedute con la migliore precedente (e1RM). Per gli esercizi coi riferimenti 2027 valgono solo le sedute da quella data. */
 export function trend(ws: Workout[], ex: string): "up" | "flat" | "down" | null {
-  const h = history(ws, ex).map(x => e1rm(x.kg, x.reps));
+  const h = history(forProgress(ws, ex), ex).map(x => e1rm(x.kg, x.reps));
   if (h.length < 3) return h.length === 2 ? (h[1] > h[0] * 1.02 ? "up" : h[1] < h[0] * 0.97 ? "down" : "flat") : null;
   const best = Math.max(...h.slice(0, -2)), a = h[h.length - 2], b = h[h.length - 1];
   if (a < best * 0.97 && b < best * 0.97) return "down";
