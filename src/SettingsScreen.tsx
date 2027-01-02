@@ -8,7 +8,8 @@ import { connectHealth, healthAvailable, readRange } from "./health";
 import { Settings, Template } from "./types";
 import { addDays, fmt, isYmd, num, parse, ymd, dayDiff } from "./util";
 import { LOC } from "./lang";
-import { LIFTS_FROM, liftRows } from "./sheet";
+import { dayText, pathStart } from "./path";
+import { liftRows } from "./sheet";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
 import { FoodsModal } from "./Foods";
@@ -34,6 +35,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const [ada, setAda] = useState(settings.adaptive);
   const [cap, setCap] = useState(String(settings.adaptCap));
   const [minT, setMinT] = useState(String(settings.minTarget));
+  const [ps, setPs] = useState(settings.sheetRow0Date);
   const [adf, setAdf] = useState(settings.adaptFrom);
   const [rEnd, setREnd] = useState(settings.recoveryEnd);
   const [sc, setSc] = useState(settings.showScore);
@@ -42,7 +44,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   useEffect(() => {
     setGoal(String(settings.protGoal)); setMin(String(settings.protMin)); setTk(String(settings.targetKg || ""));
     setHt(String(settings.heightCm)); setAge(String(settings.age)); setAda(settings.adaptive); setCap(String(settings.adaptCap)); setMinT(String(settings.minTarget));
-    setAdf(settings.adaptFrom); setREnd(settings.recoveryEnd); setSc(settings.showScore);
+    setPs(settings.sheetRow0Date); setAdf(settings.adaptFrom); setREnd(settings.recoveryEnd); setSc(settings.showScore);
   }, [settingsKey]);
   const [msg, setMsg] = useState<string | null>(null);
   const [tpls, setTpls] = useState<Template[]>([]);
@@ -56,10 +58,10 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   const save = async () => {
     const hc = Math.round(num(ht)), ag = Math.round(num(age));
     if (!(hc >= 120 && hc <= 230) || !(ag >= 14 && ag <= 100)) { Alert.alert("Dati non salvati", "Controlla altezza (120-230 cm) ed età (14-100 anni)."); return; }
-    const from = adf.trim(), end = rEnd.trim();
-    if ((from && !isYmd(from)) || (end && !isYmd(end))) { Alert.alert("Dati non salvati", "Scrivi le date come AAAA-MM-GG, per esempio 2027-01-31."); return; }
+    const path = ps.trim(), from = adf.trim(), end = rEnd.trim();
+    if ((path && !isYmd(path)) || (from && !isYmd(from)) || (end && !isYmd(end))) { Alert.alert("Dati non salvati", "Scrivi le date come AAAA-MM-GG, per esempio 2027-01-31."); return; }
     if (from && end && end < from) { Alert.alert("Dati non salvati", "La fine del recupero viene prima del giorno da cui conti gli extra."); return; }
-    await onChange({ ...settings, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: end, adaptFrom: from, showScore: sc, heightCm: hc, age: ag });
+    await onChange({ ...settings, sheetRow0Date: path, protGoal: num(goal) || 140, protMin: num(min) || 130, targetKg: num(tk), adaptive: ada, adaptCap: num(cap) || 100, minTarget: num(minT) || 1800, recoveryEnd: end, adaptFrom: from, showScore: sc, heightCm: hc, age: ag });
     setMsg("Salvato.");
   };
 
@@ -136,8 +138,8 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
   };
   /* Tutte le sedute di pesi, una riga per serie, per la scheda Import pesi: non usa le date Dal/Al. */
   const doLifts = async () => {
-    const r = liftRows(await listWorkouts(), ymd(new Date()));
-    if (!r.sets) { setMsg(`Nessuna seduta di pesi dal ${parse(LIFTS_FROM).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" })}.`); return; }
+    const r = liftRows(await listWorkouts(), pathStart(settings), ymd(new Date()));
+    if (!r.sets) { setMsg(`Nessuna seduta di pesi dal ${dayText(pathStart(settings), true)}.`); return; }
     await Clipboard.setStringAsync(r.text);
     setMsg(`Copiate ${r.sets} serie di ${r.sessions} sedute. Nel foglio apri Import pesi, seleziona A2 e incolla.`);
   };
@@ -297,6 +299,9 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
           <View style={{ flex: 1 }}><Text style={s.label}>Tetto (kcal/giorno)</Text><TextInput style={s.input} value={cap} onChangeText={setCap} keyboardType="numeric" /></View>
           <View style={{ flex: 1 }}><Text style={s.label}>Target minimo</Text><TextInput style={s.input} value={minT} onChangeText={setMinT} keyboardType="numeric" /></View>
         </View>
+        <Text style={s.label}>Inizio del percorso</Text>
+        <TextInput style={s.input} value={ps} onChangeText={setPs} placeholder={pathStart({ sheetRow0Date: "" })} placeholderTextColor={c.sub} autoCapitalize="none" />
+        <Text style={[s.sub, { marginBottom: 10 }]}>Da qui partono medie, grafici, confronti e massimi. I dati di prima restano nel calendario, nello storico e nel backup.</Text>
         <Text style={s.label}>Conta gli extra dal giorno</Text>
         <TextInput style={s.input} value={adf} onChangeText={setAdf} placeholder="AAAA-MM-GG" placeholderTextColor={c.sub} autoCapitalize="none" />
         <Text style={s.label}>Recupera gli extra fino al</Text>

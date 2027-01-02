@@ -36,7 +36,7 @@ export async function readHealth(date: string): Promise<HealthDay> {
 export async function readRange(from: string, to: string): Promise<HealthRange> {
   const out: HealthRange = { weights: [], steps: {}, active: {} };
   try {
-    const w = await queryQuantitySamples("HKQuantityTypeIdentifierBodyMass", { filter: { date: { startDate: parse(from), endDate: parse(addDays(to, 1)) } }, limit: 500, ascending: true, unit: "kg" });
+    const w = await queryQuantitySamples("HKQuantityTypeIdentifierBodyMass", { filter: { date: { startDate: parse(from), endDate: parse(addDays(to, 1)) } }, limit: 5000, ascending: true, unit: "kg" });
     out.weights = w.filter(x => x.quantity >= 40 && x.quantity <= 250).map(x => ({ date: ymd(new Date(x.startDate as any)), kg: x.quantity }));
   } catch {}
   const days: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
@@ -52,4 +52,11 @@ export async function readRange(from: string, to: string): Promise<HealthRange> 
   /* a blocchi di 14 giorni in parallelo: molto più veloce che un giorno alla volta, senza intasare HealthKit */
   for (let i = 0; i < days.length; i += 14) await Promise.all(days.slice(i, i + 14).map(one));
   return out;
+}
+/* Solo le pesate di un intervallo, senza passi e calorie. */
+export async function readWeights(from: string, to: string): Promise<{ date: string; kg: number }[]> {
+  try {
+    const w = await queryQuantitySamples("HKQuantityTypeIdentifierBodyMass", { filter: { date: { startDate: parse(from), endDate: parse(addDays(to, 1)) } }, limit: 5000, ascending: true, unit: "kg" });
+    return w.filter(x => x.quantity >= 40 && x.quantity <= 250).map(x => ({ date: ymd(new Date(x.startDate as any)), kg: x.quantity }));
+  } catch { return []; }
 }

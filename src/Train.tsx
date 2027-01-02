@@ -10,8 +10,9 @@ import { Acc } from "./ui";
 import { CARDIO, MIN_MAX, cardioText, cardioTip, cardioWeek } from "./cardio";
 import { Calendar } from "./Calendar";
 import { AnimBar, Confetti, Pop, smooth } from "./anim";
-import { PLANS, PlanId, SessionKey, altKind, getPlanId, loadPlan, planDef, planExercises, refVol, savePlan, sessionEx, targetWeek, ALL_EX, ALTS, Ex, allAlts, altEx, KIND_LABEL, daysSince, exByName, extraLifts, fmtKg, infoVol, isFlex, restSec, history, isLift, newPRs, nextKind, weekLifts, setCount, suggest, trend, volume, weekly } from "./workout";
-import { Workout, WKind } from "./types";
+import { PLANS, PlanId, SessionKey, altKind, getPlanId, loadPlan, planDef, planExercises, refVol, savePlan, sessionEx, targetWeek, ALL_EX, ALTS, Ex, allAlts, altEx, KIND_LABEL, daysSince, exByName, extraLifts, fmtKg, infoVol, isFlex, restSec, history, inPath, isLift, newPRs, nextKind, weekLifts, setCount, suggest, trend, volume, weekly } from "./workout";
+import { dayText, pathStart } from "./path";
+import { Settings, Workout, WKind } from "./types";
 import { addDays, fmt, num, parse, uid, ymd } from "./util";
 import { useTheme } from "./theme";
 
@@ -42,7 +43,7 @@ function SetRow({ i, r, onChange, onDone }: { i: number; r: Row; onChange: (r: R
   );
 }
 
-function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kind: SessionKey; ws: Workout[]; date0: string; edit?: Workout | null; draft?: Draft | null; onClose: () => void; onSaved: () => void }) {
+function Logger({ kind, ws: wsAll, from, date0, edit, draft, onClose, onSaved }: { kind: SessionKey; from: string; ws: Workout[]; date0: string; edit?: Workout | null; draft?: Draft | null; onClose: () => void; onSaved: () => void }) {
   const { c, s } = useTheme();
   const ws = edit ? wsAll.filter(w => w.id !== edit.id) : wsAll; // modificando una seduta, lo storico non conta la seduta stessa
   const [date, setDate] = useState(draft?.date ?? date0);
@@ -89,7 +90,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
   }, [restEnd]);
 
   function mk(ex: Ex, base: Ex, hist: Workout[]): ExState {
-    const sg = suggest(ex, hist);
+    const sg = suggest(ex, hist, from);
     return { ex, base, hint: sg.note, last: sg.last ? `Ultimo carico: ${fmtKg(sg.last.kg)} kg × ${sg.last.reps} · ${dLabel(sg.last.date)}` : "", rows: Array.from({ length: ex.sets }, () => ({ kg: sg.kg ? fmtKg(sg.kg) : "", reps: String(sg.reps), done: false })) };
   }
   const setRow = (ei: number, ri: number, r: Row) => setExs(a => a.map((x, i) => (i === ei ? { ...x, rows: x.rows.map((y, j) => (j === ri ? r : y)) } : x)));
@@ -116,7 +117,7 @@ function Logger({ kind, ws: wsAll, date0, edit, draft, onClose, onSaved }: { kin
     const sets = exs.flatMap(x => x.rows.filter(r => r.done && num(r.reps) > 0).map(r => ({ ex: x.ex.name, kg: num(r.kg), reps: num(r.reps) })));
     if (!sets.length) { Alert.alert("Nessuna serie", "Segna con la spunta almeno una serie fatta."); return; }
     const skipped = exs.filter(x => !sets.some(y => y.ex === x.ex.name)).map(x => x.ex.name);
-    const prs = newPRs(ws, sets), week = weekLifts(ws, date) + 1;
+    const prs = newPRs(ws, sets, date, from), week = weekLifts(ws, date) + 1;
     saved.current = true;
     try { await saveWorkout({ id, date, kind, note: note.trim(), sets, skipped }); } catch (e: any) { saved.current = false; Alert.alert("Seduta non salvata", String(e?.message || e)); return; }
     await clearDraft().catch(() => {});
@@ -276,7 +277,7 @@ function CardioModal({ today, onClose, onSave }: { today: string; onClose: () =>
   );
 }
 
-export function Train() {
+export function Train({ settings }: { settings: Settings }) {
   const { c, s } = useTheme();
   const [ws, setWs] = useState<Workout[]>([]);
   const [ready, setReady] = useState(false);
@@ -289,23 +290,27 @@ export function Train() {
   const [open, setOpen] = useState<Workout | null>(null);
   const [other, setOther] = useState(false);
   const [choose, setChoose] = useState(false);
+  const [old, setOld] = useState(false);
   const reload = useCallback(async () => { await loadPlan(); setPid(getPlanId()); const w = await listWorkouts(); setWs(w); setDraft(await loadDraft(w)); setReady(true); }, []);
   useEffect(() => { reload(); }, [reload]);
   if (!ready) return <View style={s.screen} />;
 
   const today = ymd(new Date());
   const lifts = ws.filter(isLift);
-  const wk = weekly(ws, today, 8);
-  const thisWeek = wk[wk.length - 1];
+  // Medie, grafico e volumi contano solo il percorso; la settimana in corso, la rotazione e l'ultimo carico guardano tutto lo storico.
+  const from = pathStart(settings), mine = inPath(ws, from), older = ws.filter(w => w.date < from);
+  const wk = weekly(mine, today, 8).filter((x, i, a) => addDays(x.from, 6) >= from || i === a.length - 1);
+  const thisWeek = weekly(ws, today, 1)[0];
   const next = nextKind(ws, today), alt = altKind(ws, today), pd = planDef(), flex = pd.id === "flex", more = extraLifts(thisWeek.lifts);
   const lastLift = [...lifts].sort((a, b) => a.date.localeCompare(b.date)).pop();
   const since = lastLift ? daysSince(lastLift.date, today) : null;
-  const done4 = wk.slice(-5, -1);
-  const avgSess = done4.length ? done4.reduce((a, x) => a + x.lifts, 0) / done4.length : 0;
+  const done4 = wk.slice(0, -1).filter(x => x.from >= from).slice(-4); // settimane complete: la prima è quella che inizia di lunedì dentro il percorso
+  const avgSess = done4.length ? done4.reduce((a, x) => a + x.lifts, 0) / done4.length : null;
   const volAvg = volume(done4.flatMap(x => x.sets));
-  const volNow = volume(thisWeek.sets);
+  const volNow = volume(wk[wk.length - 1].sets), volMean = (g: string) => (done4.length ? (volAvg[g] || 0) / done4.length : null);
+  const dash = (v: number | null) => (v == null ? "—" : fmt(v, 1));
   const neverDone = planExercises().filter(e => !infoVol().includes(e.group) && !history(ws, e.name).length);
-  const xl = wk.map((x, i) => ({ i, text: parse(x.from).toLocaleDateString(LOC(), { day: "numeric", month: "numeric" }) }));
+  const xl = wk.map((x, i) => ({ i, text: parse(x.from < from ? from : x.from).toLocaleDateString(LOC(), { day: "numeric", month: "numeric" }) }));
 
   const close = () => { setLog(null); setEditW(null); setResume(null); reload(); };
   const doResume = (d: Draft) => { setEditW(d.edit ? ws.find(w => w.id === d.id) || null : null); setResume(d); setLog(d.kind); };
@@ -320,6 +325,17 @@ export function Train() {
   const saveOther = async (w: Workout) => { await saveWorkout(w); setOther(false); reload(); };
   const minNote = (w: Workout) => [w.min ? `${w.min} min` : "", w.note].filter(Boolean).join(" · "); // le attività vecchie hanno solo la nota
   const arrow = (t: ReturnType<typeof trend>) => (t === "up" ? "▲" : t === "down" ? "▼" : t === "flat" ? "▬" : "·");
+
+  const byDate = (l: Workout[]) => [...l].sort((a, b) => b.date.localeCompare(a.date));
+  const item = (w: Workout) => (
+      <Pressable key={w.id} onPress={() => setOpen(w)} onLongPress={() => removeW(w)} style={[s.row, { borderBottomWidth: 0.5, borderColor: c.line }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.t}>{KIND_LABEL[w.kind]} · {dLabel(w.date)}</Text>
+          <Text style={s.sub}>{isLift(w) ? `${w.sets.reduce((a, x) => a + setCount(x), 0)} serie · ${w.sets.length ? new Set(w.sets.map(x => x.ex)).size : 0} esercizi${skipOf(w).length ? " · non fatti: " + skipOf(w).join(", ") : ""}` : minNote(w) || "—"}</Text>
+        </View>
+        <Text style={s.sub}>›</Text>
+      </Pressable>
+  );
 
   return (
     <ScrollView contentContainerStyle={s.pad}>
@@ -343,7 +359,7 @@ export function Train() {
       <View style={s.hero}>
         <Text style={s.heroSub}>QUESTA SETTIMANA</Text>
         <Text style={s.heroBig}>{flex && thisWeek.lifts === targetWeek() ? `${thisWeek.lifts}/${targetWeek()}` : thisWeek.lifts}<Text style={{ fontSize: 22 }}>{more ? ` sedute, ${more} in più` : flex && thisWeek.lifts === targetWeek() ? ", settimana completa" : ` / ${targetWeek()} sedute`}</Text></Text>
-        <Text style={[s.heroSub, { marginTop: 4 }]}>{lastLift ? `Ultima: ${KIND_LABEL[lastLift.kind]}, ${since === 0 ? "oggi" : since === 1 ? "ieri" : since + " giorni fa"}` : "Nessuna seduta registrata"}{thisWeek.other ? ` · più ${thisWeek.other} altra attività` : ""} · media {fmt(avgSess, 1)} a settimana</Text>
+        <Text style={[s.heroSub, { marginTop: 4 }]}>{lastLift ? `Ultima: ${KIND_LABEL[lastLift.kind]}, ${since === 0 ? "oggi" : since === 1 ? "ieri" : since + " giorni fa"}` : "Nessuna seduta registrata"}{thisWeek.other ? ` · più ${thisWeek.other} altra attività` : ""} · media {dash(avgSess)} a settimana</Text>
         <Pressable style={[s.btn, { backgroundColor: "#fff" }]} onPress={() => begin(next)}><Text style={[s.btnText, { color: c.hero }]}>Inizia {KIND_LABEL[next]}</Text></Pressable>
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Pressable style={[s.btn2, { flex: 1, backgroundColor: "transparent", borderColor: "#ffffff66" }]} onPress={() => { if (flex) { smooth(); setChoose(!choose); } else begin(alt); }}><Text style={[s.btn2Text, { color: "#fff" }]}>{flex ? (choose ? "Annulla" : "Fai un'altra invece") : `Fai ${KIND_LABEL[alt]} invece`}</Text></Pressable>
@@ -362,7 +378,7 @@ export function Train() {
       <View style={s.card}>
         <Text style={[s.section, { marginBottom: 4 }]}>Sedute coi pesi a settimana</Text>
         <Chart n={wk.length} fmtY={v => fmt(v)} xLabels={xl} bars={wk.map(x => x.lifts)} barColors={wk.map(x => (x.lifts >= targetWeek() ? c.accent : x.lifts === 0 ? c.warn : c.sub))} refs={[{ y: targetWeek(), label: "target " + targetWeek(), color: c.accent }]} />
-        <Text style={[s.sub, { marginTop: 4 }]}>Ultime {done4.length} settimane complete: {done4.map(x => x.lifts).join(" · ")}. Arancione = nessuna seduta.</Text>
+        <Text style={[s.sub, { marginTop: 4 }]}>{done4.length ? `Ultime ${done4.length} settimane complete: ${done4.map(x => x.lifts).join(" · ")}.` : "Settimane complete: —."} Arancione = nessuna seduta.</Text>
       </View>
 
       <View style={s.card}>
@@ -371,7 +387,7 @@ export function Train() {
           <View key={se.key}>
             <Text style={[s.label, { marginTop: 8 }]}>{KIND_LABEL[se.key]}</Text>
             {se.ex.map(e => {
-              const h = history(ws, e.name), l = h[h.length - 1], sg = suggest(e, ws);
+              const h = history(ws, e.name), l = h[h.length - 1], sg = suggest(e, ws, from), tr = trend(ws, e.name, from);
               return (
                 <View key={e.name} style={[s.row, { borderBottomWidth: 0.5, borderColor: c.line }]}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
@@ -379,7 +395,7 @@ export function Train() {
                     <Text style={[s.sub, !l && !infoVol().includes(e.group) && { color: c.warn }]}>{l ? `${fmtKg(l.kg)} kg × ${l.reps} · ${dLabel(l.date)} · ${h.length} sedute` : "mai registrato"}</Text>
                     {!!l && <Text style={s.sub}>{sg.note}</Text>}
                   </View>
-                  <Text style={{ fontSize: 18, color: trend(ws, e.name) === "down" ? c.warn : c.accent }}>{arrow(trend(ws, e.name))}</Text>
+                  <Text style={{ fontSize: 18, color: tr === "down" ? c.warn : c.accent }}>{arrow(tr)}</Text>
                 </View>
               );
             })}
@@ -391,36 +407,30 @@ export function Train() {
 
       <Acc title="Volume per gruppo (avanzato)">
         {Object.entries(refVol()).map(([g, [lo, hi]]) => {
-          const avg = (volAvg[g] || 0) / Math.max(1, done4.length), now = volNow[g] || 0, w = Math.min(100, (avg / hi) * 100);
+          const avg = volMean(g), now = volNow[g] || 0, w = Math.min(100, ((avg ?? 0) / hi) * 100);
           return (
             <View key={g} style={{ marginBottom: 10 }}>
               <View style={s.row}><Text style={[s.t, { flex: 1 }]}>{g}</Text><Text style={s.sub}>rif. {lo}-{hi}</Text></View>
-              <AnimBar pct={w} color={avg >= lo ? c.accent : c.warn} track={c.line} />
-              <Text style={s.sub}>media {fmt(avg, 1)} a settimana · questa settimana {fmt(now)}</Text>
+              <AnimBar pct={w} color={avg == null || avg >= lo ? c.accent : c.warn} track={c.line} />
+              <Text style={s.sub}>media {dash(avg)} a settimana · questa settimana {fmt(now)}</Text>
             </View>
           );
         })}
         {infoVol().map(g => (
           <View key={g} style={{ marginBottom: 10 }}>
             <View style={s.row}><Text style={[s.t, { flex: 1 }]}>{g}</Text><Text style={s.sub}>solo informativo</Text></View>
-            <Text style={s.sub}>media {fmt((volAvg[g] || 0) / Math.max(1, done4.length), 1)} a settimana · questa settimana {fmt(volNow[g] || 0)}</Text>
+            <Text style={s.sub}>media {dash(volMean(g))} a settimana · questa settimana {fmt(volNow[g] || 0)}</Text>
           </View>
         ))}
-        <Text style={s.sub}>Media delle ultime {done4.length} settimane complete. Le sedute importate dal foglio valgono le serie del piano.</Text>
+        <Text style={s.sub}>{done4.length ? `Media delle ultime ${done4.length} settimane complete.` : "La media parte dalla prima settimana completa."} Le sedute importate dal foglio valgono le serie del piano.</Text>
       </Acc>
 
       <View style={s.card}>
         <Text style={[s.section, { marginBottom: 4 }]}>Cronologia</Text>
-        {!ws.length && <Text style={s.sub}>Ancora nessuna seduta.</Text>}
-        {[...ws].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12).map(w => (
-          <Pressable key={w.id} onPress={() => setOpen(w)} onLongPress={() => removeW(w)} style={[s.row, { borderBottomWidth: 0.5, borderColor: c.line }]}>
-            <View style={{ flex: 1 }}>
-              <Text style={s.t}>{KIND_LABEL[w.kind]} · {dLabel(w.date)}</Text>
-              <Text style={s.sub}>{isLift(w) ? `${w.sets.reduce((a, x) => a + setCount(x), 0)} serie · ${w.sets.length ? new Set(w.sets.map(x => x.ex)).size : 0} esercizi${skipOf(w).length ? " · non fatti: " + skipOf(w).join(", ") : ""}` : minNote(w) || "—"}</Text>
-            </View>
-            <Text style={s.sub}>›</Text>
-          </Pressable>
-        ))}
+        {!mine.length && <Text style={s.sub}>{older.length ? `Ancora nessuna seduta dal ${dayText(from, true)}.` : "Ancora nessuna seduta."}</Text>}
+        {byDate(mine).map(item)}
+        {older.length > 0 && <Pressable style={s.btn2} onPress={() => { smooth(); setOld(!old); }}><Text style={s.btn2Text}>{old ? "▾" : "▸"} Sedute prima del {dayText(from, true)} ({older.length})</Text></Pressable>}
+        {old && byDate(older).map(item)}
         <Text style={[s.sub, { marginTop: 8 }]}>Tocca per i dettagli (da lì puoi modificarla), tieni premuto per eliminare.</Text>
       </View>
 
@@ -441,7 +451,7 @@ export function Train() {
           </View>
         </View>
       </Modal>
-      {log && <Logger key={editW ? editW.id : "new"} kind={log} ws={ws} date0={editW ? editW.date : today} edit={editW} draft={resume} onClose={close} onSaved={close} />}
+      {log && <Logger key={editW ? editW.id : "new"} kind={log} ws={ws} from={from} date0={editW ? editW.date : today} edit={editW} draft={resume} onClose={close} onSaved={close} />}
       <Modal visible={!!open} animationType="slide" transparent onRequestClose={() => setOpen(null)}>
         <View style={{ flex: 1, backgroundColor: "#0008", justifyContent: "flex-end" }}>
           {open && (

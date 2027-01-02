@@ -3,7 +3,8 @@ import { LOC } from "./lang";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { Text } from "./i18n";
 import { dayMacros } from "./db";
-import { healthAvailable, readRange, HealthRange } from "./health";
+import { healthAvailable, readRange, readWeights, HealthRange } from "./health";
+import { needWeights, pathStart } from "./path";
 import { plan } from "./plan";
 import { STEPS_MIN } from "./score";
 import { Settings } from "./types";
@@ -24,15 +25,24 @@ const lastOf = (v: (number | null)[]) => { for (let i = v.length - 1; i >= 0; i-
 const firstOf = (v: (number | null)[]) => { for (const x of v) if (x != null) return x; return null; };
 const dm = (d: string) => { const x = parse(d); return x.getDate() + "/" + (x.getMonth() + 1); };
 
-let trendCache: { key: string; rows: Row[]; h: HealthRange | null } | null = null;
+/* Nome della prima settimana quando il percorso non parte di lunedì: "1-3 gennaio". */
+const partWeek = (from: string, to: string) => {
+  const a = parse(from), b = parse(to), m = (x: Date, l: "long" | "short") => x.toLocaleDateString(LOC(), { month: l });
+  return a.getMonth() === b.getMonth() ? `${a.getDate()}-${b.getDate()} ${m(b, "long")}` : `${a.getDate()} ${m(a, "short")} - ${b.getDate()} ${m(b, "short")}`;
+};
+
+/* `from` = primo giorno con passi e calorie già letti da Salute (le pesate si leggono sempre tutte). */
+let trendCache: { key: string; rows: Row[]; h: HealthRange | null; from: string } | null = null;
 
 export function Trend({ settings }: { settings: Settings }) {
   const { c, s } = useTheme();
   const today = ymd(new Date());
-  const spanFrom = (() => { const f = settings.sheetRow0Date || addDays(today, -59); const lim = addDays(today, -89); return f > lim ? f : lim; })();
+  const start = pathStart(settings), spanFrom = start < today ? start : today;
+  const recent = (() => { const f = addDays(today, -29); return f > spanFrom ? f : spanFrom; })();
   const key = spanFrom + "|" + today;
   const [rows, setRows] = useState<Row[] | null>(trendCache && trendCache.key === key ? trendCache.rows : null);
   const [h, setH] = useState<HealthRange | null>(trendCache && trendCache.key === key ? trendCache.h : null);
+  const [hFrom, setHFrom] = useState(trendCache && trendCache.key === key ? trendCache.from : recent);
   const [range, setRange] = useState<"14" | "30" | "all">("30");
   const [fcOn, setFcOn] = useState(true);
   // Si legge tutto prima di aggiornare lo schermo (niente grafico a metà); alla riapertura si parte dall'ultima lettura.
@@ -40,12 +50,27 @@ export function Trend({ settings }: { settings: Settings }) {
     let on = true;
     (async () => {
       const r = await dayMacros(spanFrom, today);
-      const hh = healthAvailable ? await readRange(spanFrom, today) : null;
-      trendCache = { key, rows: r, h: hh };
-      if (on) { setRows(r); setH(hh); }
+      // Passi e calorie si leggono un giorno alla volta: subito gli ultimi 30 giorni, il resto solo con "Dall'inizio".
+      const from = trendCache && trendCache.key === key ? trendCache.from : recent;
+      const hh = healthAvailable ? await readRange(from, today) : null;
+      if (hh && spanFrom < from) hh.weights = [...await readWeights(spanFrom, addDays(from, -1)), ...hh.weights];
+      trendCache = { key, rows: r, h: hh, from };
+      if (on) { setRows(r); setH(hh); setHFrom(from); }
     })();
     return () => { on = false; };
   }, [spanFrom, today]);
+  const more = healthAvailable && hFrom > spanFrom; // passi e calorie più vecchi ancora da leggere
+  useEffect(() => {
+    if (range !== "all" || !more || !h || !rows) return;
+    let on = true;
+    readRange(spanFrom, addDays(hFrom, -1)).then(o => {
+      if (!on) return;
+      const all = { weights: h.weights, steps: { ...o.steps, ...h.steps }, active: { ...o.active, ...h.active } };
+      trendCache = { key, rows, h: all, from: spanFrom };
+      setH(all); setHFrom(spanFrom);
+    }).catch(() => {});
+    return () => { on = false; };
+  }, [range, more, h, rows, spanFrom]);
 
   const d = useMemo(() => {
     if (!rows) return null;
@@ -72,9 +97,9 @@ export function Trend({ settings }: { settings: Settings }) {
     return Object.keys(groups).sort().map(k => {
       const ds = groups[k], rs = ds.map(x => by[x]).filter(Boolean);
       const wv = ds.flatMap(x => wMap[x] || []); const st = ds.map(x => h?.steps[x]).filter((x): x is number => x != null);
-      return { k, n: rs.length, kcal: mean(rs.map(r => r.kcal)), p: mean(rs.map(r => r.p)), cc: mean(rs.map(r => r.c)), f: mean(rs.map(r => r.f)), w: mean(wv), st: mean(st) };
+      return { k, label: k < spanFrom ? partWeek(spanFrom, addDays(k, 6)) : dm(k), wait: k < hFrom && hFrom > spanFrom, n: rs.length, kcal: mean(rs.map(r => r.kcal)), p: mean(rs.map(r => r.p)), cc: mean(rs.map(r => r.c)), f: mean(rs.map(r => r.f)), w: mean(wv), st: mean(st) };
     });
-  }, [rows, h, spanFrom, today]);
+  }, [rows, h, spanFrom, hFrom, today]);
 
   if (!d) return <View style={[s.screen, { justifyContent: "center" }]}><ActivityIndicator color={c.accent} /></View>;
   const n = d.dates.length;
@@ -130,6 +155,7 @@ export function Trend({ settings }: { settings: Settings }) {
               <Chart n={n} fmtY={v => fmt(v, 1)} xLabels={xl} lines={[{ values: d.weight, color: c.sub, width: 1.5 }, { values: d.maW, color: c.accent, width: 3, dots: false }]} refs={settings.targetKg > 0 ? [{ y: settings.targetKg, label: "obiettivo " + settings.targetKg, color: c.accent }] : []} />
               <Legend items={[{ color: c.sub, text: "pesata" }, { color: c.accent, text: "media 7 giorni" }]} />
               <Text style={[s.sub, { marginTop: 8 }]}>{wMA != null ? `Media attuale ${fmt(wMA, 1)} kg` + (w0 != null && w0 !== wMA ? ` · ${wMA - w0 > 0 ? "+" : ""}${fmt(wMA - w0, 1)} kg nel periodo` : "") : "Servono almeno 2 pesate in Salute."}</Text>
+              {!fc && <Text style={[s.sub, { marginTop: 4 }]}>{needWeights(start)}</Text>}
             </>
           )}
         </View>
@@ -177,13 +203,13 @@ export function Trend({ settings }: { settings: Settings }) {
         </View>
         {weeks.map(w => (
           <View key={w.k} style={[s.row, { paddingVertical: 6, borderTopWidth: 0.5, borderColor: c.line }]}>
-            <Text style={[s.t, { flex: 1.3, fontSize: 13 }]}>{dm(w.k)}<Text style={s.sub}> ({w.n}g)</Text></Text>
+            <Text style={[s.t, { flex: 1.3, fontSize: 13 }]}>{w.label}<Text style={s.sub}> ({w.n}g)</Text></Text>
             {[w.kcal, w.p, w.cc, w.f].map((v, i) => <Text key={i} style={[s.t, { flex: 1, fontSize: 13 }]}>{v != null ? fmt(v) : "—"}</Text>)}
             {healthAvailable && <Text style={[s.t, { flex: 1, fontSize: 13 }]}>{w.w != null ? fmt(w.w, 1) : "—"}</Text>}
-            {healthAvailable && <Text style={[s.t, { flex: 1, fontSize: 13 }]}>{w.st != null ? fmt(w.st / 1000, 1) + "k" : "—"}</Text>}
+            {healthAvailable && <Text style={[s.t, { flex: 1, fontSize: 13 }]}>{w.wait ? "…" : w.st != null ? fmt(w.st / 1000, 1) + "k" : "—"}</Text>}
           </View>
         ))}
-        <Text style={[s.sub, { marginTop: 8 }]}>Medie per settimana (lunedì–domenica), solo sui giorni registrati; (Ng) = giorni con voci. Peso e passi da Salute.</Text>
+        <Text style={[s.sub, { marginTop: 8 }]}>Medie per settimana (lunedì–domenica), solo sui giorni registrati; (Ng) = giorni con voci. Peso e passi da Salute.{more ? " I passi delle settimane più vecchie (…) si leggono toccando Dall'inizio." : ""}</Text>
       </View>
 
       <BodyCard heightCm={settings.heightCm} />

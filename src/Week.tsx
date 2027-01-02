@@ -4,14 +4,16 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pre
 import { Alert, Text, TextInput } from "./i18n";
 import { outlook, whatIf, rateFromKcal } from "./outlook";
 import { dayTotalsRange, listWorkouts, rangeEntries, getSupps, takenRange, Supp, saltAddedRange } from "./db";
+import { fitWeight, predictAt } from "./forecast";
 import { SALT_LIMIT, saltFoods } from "./salt";
 import { GROUPS, coverage } from "./groups";
 import { MAXWIN, estimate, DayIn } from "./expenditure";
 import { Entry, Workout } from "./types";
-import { healthAvailable, readRange, HealthRange } from "./health";
+import { healthAvailable, readRange, readWeights, HealthRange } from "./health";
 import { adaptSchedule, baseKcal, dayTarget, plan } from "./plan";
 import { useAdaptation } from "./adapt";
 import { maintAt, maintText } from "./maint";
+import { dayText, needWeights, pathStart } from "./path";
 import { STEPS_MIN, useScore } from "./score";
 import { FREE_KCAL, FREE_MAX, FreeMeal, loadFree, parseKcal, saveFree, weekBudget } from "./budget";
 import { monday } from "./workout";
@@ -29,14 +31,16 @@ export function Week({ settings }: { settings: Settings }) {
   const { c, s } = useTheme();
   const today = ymd(new Date());
   // Le statistiche partono da qui; il conto degli extra invece parte da adaptFrom.
-  const since = settings.sheetRow0Date || addDays(today, -28);
+  const since = pathStart(settings), est0 = addDays(today, -MAXWIN);
   // Tutti i dati vengono letti prima di disegnare (niente schermata a metà); alla riapertura si parte dall'ultima lettura e si aggiorna in silenzio.
   const [data, setData] = useState<WeekData | null>(weekCache && weekCache.today === today ? weekCache : null);
   useEffect(() => {
     let on = true;
     (async () => {
       const days7 = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-      const [rows, rowsL, ws, ents, sp, sd, sa, all, free, h] = await Promise.all([dayTotalsRange(addDays(today, -13), today), dayTotalsRange(addDays(today, -MAXWIN), today), listWorkouts(), rangeEntries(days7[0], today), getSupps(), takenRange(days7), saltAddedRange(days7), dayTotalsRange(since, today), loadFree(today), healthAvailable ? readRange(since < addDays(today, -MAXWIN) ? since : addDays(today, -MAXWIN), today) : Promise.resolve(null)]);
+      const [rows, rowsL, ws, ents, sp, sd, sa, all, free, h] = await Promise.all([dayTotalsRange(addDays(today, -13), today), dayTotalsRange(addDays(today, -MAXWIN), today), listWorkouts(), rangeEntries(days7[0], today), getSupps(), takenRange(days7), saltAddedRange(days7), dayTotalsRange(since, today), loadFree(today), healthAvailable ? readRange(est0, today) : Promise.resolve(null)]);
+      // Passi e calorie servono solo per la finestra del dispendio; più indietro bastano le pesate.
+      if (h && since < est0) h.weights = [...await readWeights(since, addDays(est0, -1)), ...h.weights];
       const d: WeekData = { today, rows, rowsL, ws, h, ents, sp, sd, sa, all, free };
       weekCache = d;
       if (on) setData(d);
@@ -60,14 +64,18 @@ export function Week({ settings }: { settings: Settings }) {
   // Peso: media dei valori giornalieri (più pesate nello stesso giorno = media del giorno).
   const wDay: Record<string, number[]> = {};
   for (const w of h?.weights || []) (wDay[w.date] ||= []).push(w.kg);
-  const wDaily: Record<string, number> = {};
-  for (const d of Object.keys(wDay)) wDaily[d] = mean(wDay[d])!;
-  const avgW = (days: string[]) => { const v = days.map(d => wDaily[d]).filter((x): x is number => x != null); return v.length >= 2 ? mean(v) : null; };
+  // wAll serve solo a tarare il dispendio; tendenza, ritmo e grafici usano wDaily, cioè le pesate del percorso.
+  const wAll: Record<string, number> = {}, wDaily: Record<string, number> = {};
+  for (const d of Object.keys(wDay)) { wAll[d] = mean(wDay[d])!; if (d >= since) wDaily[d] = wAll[d]; }
+  const avgW = (days: string[], w = wDaily) => { const v = days.map(d => w[d]).filter((x): x is number => x != null); return v.length >= 2 ? mean(v) : null; };
   const wNow = avgW(last7), wPrev = avgW(prev7);
-  const rate = wNow != null && wPrev != null ? wNow - wPrev : null; // kg/settimana (negativo = scendi)
+  // Tendenza del peso: retta sugli ultimi 28 giorni di pesate del percorso (media giornaliera), con intervallo al 95%. Finché non basta, nessun ritmo.
+  const fit = fitWeight(wDaily, today, 28);
+  const rate = fit && wNow != null && wPrev != null ? wNow - wPrev : null; // kg/settimana (negativo = scendi)
 
   const l7 = logged(last7);
   const kAvg = mean(l7.map(d => byDay[d].kcal)), pAvg = mean(l7.map(d => byDay[d].p));
+  const kPath = mean(l7.filter(d => d >= since).map(d => byDay[d].kcal)); // per i ritmi attesi: solo giorni del percorso
   const planAvg = mean(last7.map(d => plan(settings, d).real))!;
   const protDays = l7.filter(d => byDay[d].p >= settings.protMin).length;
   const stepsAvg = mean(last7.map(d => h?.steps[d]).filter((x): x is number => x != null));
@@ -82,8 +90,9 @@ export function Week({ settings }: { settings: Settings }) {
   const saltDay = (d: string) => (saltF.byDay[d] || 0) + (data?.sa?.[d] || 0);
   const saltAvg = saDays.length ? saDays.reduce((a, d) => a + saltDay(d), 0) / saDays.length : 0;
   const activeSupps = (data?.sp ?? []).filter(x => last7.some(d => d >= x.from));
-  const kgNow = wNow ?? (Object.keys(wDaily).sort().map(d => wDaily[d]).pop() ?? 81);
-  const est = rowsL ? estimate({ who: settings, today, kg: kgNow, days: estDays, workouts: ws, wDaily, planKcal: planAvg }) : null;
+  const kgNow = avgW(last7, wAll) ?? (Object.keys(wAll).sort().map(d => wAll[d]).pop() ?? 81);
+  const est = rowsL ? estimate({ who: settings, today, kg: kgNow, days: estDays, workouts: ws, wDaily: wAll, planKcal: planAvg }) : null;
+  const estOld = !!est?.calibrated && Object.keys(estDays).some(d => d >= est.from && d < since && (estDays[d].kcal || 0) > 0); // la taratura usa anche giorni prima del percorso
   const tdee = est ? est.typical : null; // le previsioni usano il dispendio tipico, non quello di una settimana insolita
   const expLoss = est && kAvg != null ? ((est.avg7 - kAvg) * 7) / 7700 : null; // kg attesi dal modello nell'ultima settimana: si confronta col peso, quindi resta sui 7 giorni
 
@@ -117,19 +126,11 @@ export function Week({ settings }: { settings: Settings }) {
   const wMin = Math.min(...wVals.filter((x): x is number => x != null)), wMax = Math.max(...wVals.filter((x): x is number => x != null));
   const kMax = Math.max(planAvg, ...last7.map(d => byDay[d]?.kcal || 0)) * 1.1;
 
-  // Tendenza del peso: regressione sugli ultimi 28 giorni di pesate (media giornaliera), con intervallo al 95%.
-  const from0 = addDays(today, -27);
-  const pts = Object.keys(wDaily).filter(d => d >= from0).sort().map(d => ({ x: dayDiff(d, from0), y: wDaily[d] }));
-  let fc: null | { slopeW: number; seW: number; trendNow: number; reach: string | null; n: number } = null;
-  if (pts.length >= 6 && pts[pts.length - 1].x - pts[0].x >= 10) {
-    const n = pts.length, mx = mean(pts.map(p => p.x))!, my = mean(pts.map(p => p.y))!;
-    const Sxx = pts.reduce((a, p) => a + (p.x - mx) ** 2, 0), Sxy = pts.reduce((a, p) => a + (p.x - mx) * (p.y - my), 0);
-    const b = Sxy / Sxx, a0 = my - b * mx;
-    const sd = Math.sqrt(pts.reduce((a, p) => a + (p.y - (a0 + b * p.x)) ** 2, 0) / (n - 2));
-    const trendNow = a0 + b * dayDiff(today, from0);
-    const reach = settings.targetKg > 0 && b < 0 && trendNow > settings.targetKg ? addDays(today, Math.round((trendNow - settings.targetKg) / -b)) : null;
-    fc = { slopeW: b * 7, seW: (1.96 * sd * 7) / Math.sqrt(Sxx), trendNow, reach, n };
-  }
+  const fc = fit && (() => {
+    const trendNow = predictAt(fit, today).y;
+    const reach = settings.targetKg > 0 && fit.b < 0 && trendNow > settings.targetKg ? addDays(today, Math.round((trendNow - settings.targetKg) / -fit.b)) : null;
+    return { slopeW: fit.slopeW, seW: (1.96 * fit.sd * 7) / Math.sqrt(fit.Sxx), trendNow, reach, n: fit.n };
+  })();
 
   // Calorie REALI dal giorno di partenza a ieri (stime incluse, recupero escluso): base dei ritmi e delle date.
   const yest = addDays(today, -1);
@@ -139,8 +140,8 @@ export function Week({ settings }: { settings: Settings }) {
 
   const fd = (d: string) => parse(d).toLocaleDateString(LOC(), { day: "numeric", month: "short", year: "numeric" });
   const trendKg = fc?.trendNow ?? wNow;
-  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, since, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? cut(d) : 0).target }) : null;
-  const simK = wi ?? Math.round((kAvg ?? planAvg) / 50) * 50;
+  const ol = trendKg != null && tdee != null && settings.targetKg > 0 ? outlook({ today, trendKg, slopeW: fc ? fc.slopeW : null, tdee, kAvg: kPath, goal: settings.targetKg, rateMin: settings.rateMin, rateMax: settings.rateMax, minKcal: settings.minTarget, since, sinceKcal: kSince, planTarget: (d: string) => dayTarget(settings, d, d <= (settings.recoveryEnd || today) ? cut(d) : 0).target }) : null;
+  const simK = wi ?? Math.round((kPath ?? planAvg) / 50) * 50;
   const sim = ol ? whatIf({ today, trendKg: ol.trendKg, tdee: tdee!, kcal: simK, goal: settings.targetKg }) : { rate: 0, goalDate: null, goalWeeks: null };
 
 
@@ -162,7 +163,7 @@ export function Week({ settings }: { settings: Settings }) {
         {rate != null ? (
           <Text style={s.heroT}>{rate > 0 ? "+" : ""}{fmt(rate, 2)} kg sulla settimana prima · {status}</Text>
         ) : (
-          <Text style={s.heroSub}>{healthAvailable ? "Servono almeno 2 pesate a settimana in Salute per calcolare il ritmo." : "Il peso arriva da Salute (solo iPhone)."}</Text>
+          <Text style={s.heroSub}>{healthAvailable && !fit ? needWeights(since) : healthAvailable ? "Servono almeno 2 pesate a settimana in Salute per calcolare il ritmo." : "Il peso arriva da Salute (solo iPhone)."}</Text>
         )}
       </View>
 
@@ -175,6 +176,12 @@ export function Week({ settings }: { settings: Settings }) {
       </View>
       {toGo != null && toGo <= 0 && <Text style={[s.sub, { marginTop: 8 }]}>Obiettivo di {settings.targetKg} kg raggiunto: tempo di rivalutare (peso medio, vita, foto, forza).</Text>}
 
+      {healthAvailable && !fc && (
+        <View style={[s.card, { marginTop: 12 }]}>
+          <Text style={[s.section, { marginBottom: 6 }]}>Tendenza e previsione</Text>
+          <Text style={s.sub}>{needWeights(since)}</Text>
+        </View>
+      )}
       {fc && (
         <View style={[s.card, { marginTop: 12 }]}>
           <Text style={[s.section, { marginBottom: 6 }]}>Tendenza e previsione</Text>
@@ -188,7 +195,7 @@ export function Week({ settings }: { settings: Settings }) {
       {ol && (
         <View style={[s.card, { marginTop: 12 }]}>
           <Text style={[s.section, { marginBottom: 6 }]}>Quando arrivi a {settings.targetKg} kg</Text>
-          <View style={s.row}><Text style={s.t}>Peso di tendenza</Text><Text style={[s.t, { fontWeight: "700" }]}>{fmt(ol.trendKg, 1)} kg</Text></View>
+          <View style={s.row}><Text style={s.t}>{fc ? "Peso di tendenza" : "Peso medio, ultimi 7 giorni"}</Text><Text style={[s.t, { fontWeight: "700" }]}>{fmt(ol.trendKg, 1)} kg</Text></View>
           {ol.measured != null && <View style={s.row}><Text style={s.t}>Ritmo misurato (pesate)</Text><Text style={[s.t, { fontWeight: "700" }]}>{ol.measured >= 0 ? "−" : "+"}{fmt(Math.abs(ol.measured), 2)} kg/sett</Text></View>}
           {wSince != null && <View style={s.row}><Text style={s.t}>Peso all'inizio ({parse(since).toLocaleDateString(LOC(), { day: "numeric", month: "short" })})</Text><Text style={[s.t, { fontWeight: "700" }]}>{fmt(wSince, 1)} → {fmt(ol.trendKg, 1)} kg</Text></View>}
           {ol.expected != null && <View style={s.row}><Text style={s.t}>Ritmo atteso dalle tue kcal</Text><Text style={[s.t, { fontWeight: "700" }]}>{ol.expected >= 0 ? "−" : "+"}{fmt(Math.abs(ol.expected), 2)} kg/sett</Text></View>}
@@ -310,6 +317,7 @@ export function Week({ settings }: { settings: Settings }) {
               <View style={s.chip}><Text style={s.chipV}>{est.level}</Text><Text style={s.chipL}>AFFIDABILITÀ</Text></View>
               <View style={s.chip}><Text style={s.chipV}>{est.calibrated ? fmt(est.weightData) + "%" : "0%"}</Text><Text style={s.chipL}>PESO DEI DATI</Text></View>
             </View>
+            {estOld && <Text style={[s.sub, { marginTop: 8 }]}>Tarato anche sui giorni prima del {dayText(since)}.</Text>}
             {!est.calibrated && <Text style={[s.sub, { marginTop: 8 }]}>Per tarare il modello servono pesate in Salute e almeno 14 giorni registrati nella finestra (ora: {est.obsDays}). Fino ad allora vale il modello di partenza.</Text>}
             {est.calibrated && est.observed != null && <Text style={[s.sub, { marginTop: 8 }]}>Dai soli dati il dispendio sarebbe circa {fmt(est.observed)} kcal; il modello lo avvicina senza seguire ogni oscillazione di acqua e sale. Correzione limitata a un intervallo ragionevole.</Text>}
             {expLoss != null && (

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { dayTotalsRange, listWorkouts } from "./db";
 import { fitWeight } from "./forecast";
 import { healthAvailable, readRange, HealthRange } from "./health";
+import { pathStart } from "./path";
 import { plan } from "./plan";
 import { Settings } from "./types";
 import { addDays, ymd } from "./util";
@@ -34,7 +35,7 @@ export function useOverview(settings: Settings, tick?: unknown, wake = 0): Overv
       const wDay: Record<string, number[]> = {};
       for (const w of h?.weights || []) (wDay[w.date] ||= []).push(w.kg);
       const wDaily: Record<string, number> = {};
-      for (const d of Object.keys(wDay)) wDaily[d] = mean(wDay[d])!;
+      for (const d of Object.keys(wDay)) if (d >= pathStart(settings)) wDaily[d] = mean(wDay[d])!; // il ritmo guarda solo le pesate del percorso
       const f = fitWeight(wDaily, today, 28);
       const closed = Array.from({ length: 7 }, (_, i) => addDays(today, i - 7));
       const by: Record<string, { kcal: number; p: number }> = {};
@@ -51,6 +52,6 @@ export function useOverview(settings: Settings, tick?: unknown, wake = 0): Overv
       if (on) setOv(o);
     })().catch(() => {});
     return () => { on = false; };
-  }, [today, tick, wake, settings.protMin, settings.adaptFrom, settings.maint]);
+  }, [today, tick, wake, settings.protMin, settings.sheetRow0Date, settings.adaptFrom, settings.maint]);
   return ov;
 }

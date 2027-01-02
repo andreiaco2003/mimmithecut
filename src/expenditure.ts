@@ -34,6 +34,8 @@ export interface Est {
   observed: number | null; obsDays: number;
   level: "bassa" | "media" | "buona";
   calibrated: boolean;
+  /** Primo giorno della finestra di taratura. */
+  from: string;
 }
 
 /** Chi usa l'app: altezza ed età si impostano nelle Opzioni. */
@@ -101,5 +103,5 @@ export function estimate(opts: {
   const sd = Math.max(40, sdF * m7);
   const level: Est["level"] = sd > 170 ? "bassa" : sd > 110 ? "media" : "buona";
   const wData = fw && logged.length >= 14 ? Math.round(100 * (1 / sdF ** 2 - 1 / PRIOR_SD ** 2) / (1 / sdF ** 2)) : 0;
-  return { avg7: factor * m7, typical, sd, factor, weightData: wData, rest, train, observed, obsDays: logged.length, level, calibrated: observed != null };
+  return { avg7: factor * m7, typical, sd, factor, weightData: wData, rest, train, observed, obsDays: logged.length, level, calibrated: observed != null, from: win[0] };
 }

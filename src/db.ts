@@ -5,6 +5,7 @@ import { DEFAULTS } from "./defaults";
 import { mergedFood } from "./duplicates";
 import { isYmd, uid } from "./util";
 import { cleanMaint } from "./maint";
+import { PATH0 } from "./path";
 
 let _db: SQLite.SQLiteDatabase | null = null;
 let _opening: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -111,10 +112,14 @@ function cleanSettings(s: Settings): Settings {
 export async function getSettings(): Promise<Settings> {
   const r = await (await db()).getFirstAsync<{ v: string }>("SELECT v FROM kv WHERE k = 'settings'");
   if (!r) return DEFAULTS;
-  return cleanSettings({ ...DEFAULTS, ...JSON.parse(r.v) });
+  let s = cleanSettings({ ...DEFAULTS, ...JSON.parse(r.v) });
+  // Migrazione unica: chi aveva già un inizio del percorso (arrivato da un backup) riparte da PATH0, conto degli extra compreso.
+  if (!(await kvGet("plan_v4"))) { if (s.sheetRow0Date) s = { ...s, sheetRow0Date: PATH0, adaptFrom: PATH0, adaptCap: 100 }; await setSettings(s); }
+  return s;
 }
 export async function setSettings(s: Settings) {
   await (await db()).runAsync("INSERT OR REPLACE INTO kv(k,v) VALUES('settings',?)", JSON.stringify(s));
+  await kvSet("plan_v4", "1");
 }
 /* La chiave API sta nel Keychain/Keystore, non nel database. */
 export const getApiKey = () => SecureStore.getItemAsync("anthropic_key");
@@ -175,7 +180,7 @@ export async function exportAll(): Promise<string> {
   const foods = await listFoods();
   const entries = (await d.getAllAsync("SELECT * FROM entries ORDER BY date, rowid")).map(rowEntry);
   const { sheetUrl, sheetToken, ...settings } = await getSettings();
-  return JSON.stringify({ app: "diario-cut", version: 1, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel"), draft: await kvGet("workout_draft"), freeMeal: await kvGet("free_meal") });
+  return JSON.stringify({ app: "diario-cut", version: 1, planV: 4, exportedAt: new Date().toISOString(), settings, templates: await getTemplates(), foods, entries, workouts: await listWorkouts(), body: await getBody(), supps: await getSupps(), suppDays: await suppDays(), saltDays: await saltDays(), labs: await getLabs(), planSel: await kvGet("plan_sel"), draft: await kvGet("workout_draft"), freeMeal: await kvGet("free_meal") });
 }
 export async function importAll(json: string): Promise<{ foods: number; entries: number; templates: number }> {
   let o: any;
@@ -201,7 +206,8 @@ export async function importAll(json: string): Promise<{ foods: number; entries:
     const have = await getTemplates(); const ids = new Set(have.map(x => x.id));
     await saveTemplates([...have, ...o.templates.filter((x: Template) => !ids.has(x.id))]);
   }
-  if (o.settings) { const cur = await getSettings(); await setSettings({ ...cur, ...o.settings, sheetUrl: cur.sheetUrl, sheetToken: cur.sheetToken }); }
+  /* I backup di prima (planV < 4 o assente) hanno il vecchio inizio del percorso: inizio, conto degli extra e tetto restano quelli attuali; su un'app vuota valgono come nella migrazione. */
+  if (o.settings) { const cur = await getSettings(); await setSettings({ ...cur, ...o.settings, ...(o.planV >= 4 ? {} : cur.sheetRow0Date ? { sheetRow0Date: cur.sheetRow0Date, adaptFrom: cur.adaptFrom, adaptCap: cur.adaptCap } : o.settings.sheetRow0Date ? { sheetRow0Date: PATH0, adaptFrom: PATH0, adaptCap: 100 } : {}), sheetUrl: cur.sheetUrl, sheetToken: cur.sheetToken }); }
   });
   return { foods: o.foods.length, entries: o.entries.length, templates: Array.isArray(o.templates) ? o.templates.length : 0 };
 }

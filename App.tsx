@@ -370,7 +370,7 @@ function AppInner() {
         {tab === "oggi" && Today}
         {tab === "settimana" && <Week settings={settings} />}
         {tab === "andamento" && <Trend settings={settings} />}
-        {tab === "allenamenti" && <Train />}
+        {tab === "allenamenti" && <Train settings={settings} />}
         {tab === "impostazioni" && <SettingsScreen settings={settings} onChange={async x => { await setSettings(x); setSet(x); }} onImported={() => { reload(); getSettings().then(setSet); }} />}
       </FadeIn>
       {undo && tab === "oggi" && (

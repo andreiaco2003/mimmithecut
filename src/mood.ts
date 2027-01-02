@@ -87,7 +87,8 @@ export function weekMood(o: Overview | null, s: { protMin: number; rateMin: numb
     else chips.push({ label: "Passi", value: `${Math.round(o.steps7 / 100) / 10}k`, ok: true });
   }
 
-  const level: 0 | 1 | 2 = bad >= 1 && (bad >= 2 || (!maint && (o.rate == null || o.rate < 0.05))) ? 0 : bad + warn >= 2 ? 1 : bad + warn === 1 ? 1 : 2;
+  // Senza un ritmo del peso (poche pesate nel percorso) il giudizio non peggiora.
+  const level: 0 | 1 | 2 = bad >= 1 && (bad >= 2 || (!maint && o.rate != null && o.rate < 0.05)) ? 0 : bad + warn >= 2 ? 1 : bad + warn === 1 ? 1 : 2;
   tips.sort((a, b) => a.sev - b.sev);
   const headline = level === 2 ? "Il quadro generale è ottimo: continua così." : level === 1 ? "Quadro generale buono, con qualcosa da aggiustare." : "Il quadro generale chiede un aggiustamento.";
   return { level, headline, chips, tips };

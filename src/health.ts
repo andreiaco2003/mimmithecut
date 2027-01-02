@@ -5,3 +5,4 @@ export const healthAvailable = false;
 export async function connectHealth(): Promise<boolean> { return false; }
 export async function readHealth(_date: string): Promise<HealthDay> { return { steps: null, activeKcal: null, weightKg: null }; }
 export async function readRange(_from: string, _to: string): Promise<HealthRange> { return { weights: [], steps: {}, active: {} }; }
+export async function readWeights(_from: string, _to: string): Promise<{ date: string; kg: number }[]> { return []; }
