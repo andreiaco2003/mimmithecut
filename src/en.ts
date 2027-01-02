@@ -792,4 +792,7 @@ export const EN: Record<string, string> = {
   "Puoi salire a {} kg, se erano pulite e con 2 di riserva.": "You can go up to {} kg, if the reps were clean with 2 in reserve.",
   "Ancora una volta così, poi puoi salire.": "Once more like this, then you can go up.",
   "Porta tutte le serie a {} ripetizioni.": "Bring every set to {} reps.",
+  "Copia le sedute di pesi (scheda Import pesi)": "Copy the weight sessions (Import pesi tab)",
+  "Copiate {} serie di {} sedute. Nel foglio apri Import pesi, seleziona A2 e incolla.": "Copied {} sets from {} sessions. In the sheet open Import pesi, select A2 and paste.",
+  "Nessuna seduta di pesi dal {}.": "No weight sessions since {}.",
 };

@@ -3,11 +3,12 @@ import { Platform, Pressable, ScrollView, Share, View } from "react-native";
 import { Alert, Text, TextInput, setLang, useLangValue } from "./i18n";
 import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
-import { exportAll, getApiKey, getTemplates, importAll, kvGet, kvSet, saveFood, saveTemplates, foodFromItems, setApiKey, getSupps, saveSupps, Supp, dayMacros } from "./db";
+import { exportAll, listWorkouts, getApiKey, getTemplates, importAll, kvGet, kvSet, saveFood, saveTemplates, foodFromItems, setApiKey, getSupps, saveSupps, Supp, dayMacros } from "./db";
 import { connectHealth, healthAvailable, readRange } from "./health";
 import { Settings, Template } from "./types";
 import { addDays, fmt, isYmd, num, parse, ymd, dayDiff } from "./util";
 import { LOC } from "./lang";
+import { LIFTS_FROM, liftRows } from "./sheet";
 import { useTheme, setTheme, PALETTES, Mode } from "./theme";
 import { Acc } from "./ui";
 import { FoodsModal } from "./Foods";
@@ -132,6 +133,13 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
       await kvSet("sheet_last", t2);
       setMsg(`Foglio aggiornato: inviati ${rows.length} giorni, ${j.written} scritti${j.missing?.length ? `, ${j.missing.length} senza riga nel foglio (${j.missing.slice(0, 3).join(", ")}${j.missing.length > 3 ? "…" : ""})` : ""}.`);
     } catch (e: any) { setMsg("Invio non riuscito: " + (e?.message || e)); }
+  };
+  /* Tutte le sedute di pesi, una riga per serie, per la scheda Import pesi: non usa le date Dal/Al. */
+  const doLifts = async () => {
+    const r = liftRows(await listWorkouts(), ymd(new Date()));
+    if (!r.sets) { setMsg(`Nessuna seduta di pesi dal ${parse(LIFTS_FROM).toLocaleDateString(LOC(), { day: "numeric", month: "long", year: "numeric" })}.`); return; }
+    await Clipboard.setStringAsync(r.text);
+    setMsg(`Copiate ${r.sets} serie di ${r.sessions} sedute. Nel foglio apri Import pesi, seleziona A2 e incolla.`);
   };
   const afterRestore = () => { getTemplates().then(setTpls); getSupps().then(setSupps); onImported(); };
   const doRestoreFile = async () => {
@@ -263,6 +271,7 @@ export function SettingsScreen({ settings, onChange, onImported }: { settings: S
         <Text style={[s.sub, { marginTop: 8 }]}>Oppure, senza script, copia a mano:</Text>
         <Pressable style={s.btn2} onPress={() => doSheet("macro")}><Text style={s.btn2Text}>Copia kcal e macro (colonne F-I)</Text></Pressable>
         <Pressable style={s.btn2} onPress={() => doSheet("peso")}><Text style={s.btn2Text}>Copia i pesi (colonna D)</Text></Pressable>
+        <Pressable style={s.btn2} onPress={doLifts}><Text style={s.btn2Text}>Copia le sedute di pesi (scheda Import pesi)</Text></Pressable>
         <Text style={[s.sub, { marginTop: 8 }]}>Le date partono dall'ultimo giorno già copiato. Il foglio parte dal {parse(SHEET0).toLocaleDateString(LOC(), { day: "numeric", month: "long" })} nella riga 2: l'app ti dice in quale cella incollare. Non tocco le colonne con le formule.</Text>
       </Acc>
 
